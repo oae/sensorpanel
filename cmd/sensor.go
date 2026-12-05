@@ -644,31 +644,32 @@ func printSensorFields(fields []sensors.FieldDef, data map[string]interface{}, i
 		var formatted string
 		switch v := value.(type) {
 		case float64:
-			if field.Unit == "%" {
+			switch field.Unit {
+			case "%":
 				formatted = fmt.Sprintf("%.1f%%", v)
-			} else if field.Unit == "°C" {
+			case "°C":
 				formatted = fmt.Sprintf("%.1f°C", v)
-			} else if field.Unit == "W" {
+			case "W":
 				formatted = fmt.Sprintf("%.2f W", v)
-			} else if field.Unit == "V" {
+			case "V":
 				formatted = fmt.Sprintf("%.3f V", v)
-			} else if field.Unit == "MHz" {
+			case "MHz":
 				formatted = fmt.Sprintf("%.0f MHz", v)
-			} else if field.Unit == "RPM" {
+			case "RPM":
 				formatted = fmt.Sprintf("%.0f RPM", v)
-			} else if field.Unit == "MB" {
+			case "MB":
 				if v >= 1024 {
 					formatted = fmt.Sprintf("%.1f GB", v/1024)
 				} else {
 					formatted = fmt.Sprintf("%.0f MB", v)
 				}
-			} else if field.Unit == "GB" {
+			case "GB":
 				formatted = fmt.Sprintf("%.1f GB", v)
-			} else if field.Unit == "B/s" {
+			case "B/s":
 				formatted = sensors.FormatBytesPerSec(v)
-			} else if field.Unit == "bytes" {
+			case "bytes":
 				formatted = sensors.FormatBytes(v)
-			} else {
+			default:
 				formatted = fmt.Sprintf("%.2f", v)
 			}
 		case string:

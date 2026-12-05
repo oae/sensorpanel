@@ -573,13 +573,14 @@ func (d *Device) Open() error {
 
 	// Get endpoints
 	for _, epDesc := range intf.Setting.Endpoints {
-		if epDesc.Direction == gousb.EndpointDirectionOut {
+		switch epDesc.Direction {
+		case gousb.EndpointDirectionOut:
 			ep, err := intf.OutEndpoint(epDesc.Number)
 			if err == nil {
 				d.outEP = ep
 				d.Info.MaxPacketSize = epDesc.MaxPacketSize
 			}
-		} else if epDesc.Direction == gousb.EndpointDirectionIn {
+		case gousb.EndpointDirectionIn:
 			ep, err := intf.InEndpoint(epDesc.Number)
 			if err == nil {
 				d.inEP = ep

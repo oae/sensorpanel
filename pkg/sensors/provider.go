@@ -537,7 +537,7 @@ func toLower(c rune) rune {
 // This is a helper for creating providers from existing struct types.
 func StructToFieldDefs(v interface{}) []FieldDef {
 	t := reflect.TypeOf(v)
-	if t.Kind() == reflect.Ptr {
+	if t.Kind() == reflect.Pointer {
 		t = t.Elem()
 	}
 	if t.Kind() != reflect.Struct {
@@ -571,7 +571,7 @@ func StructToFieldDefs(v interface{}) []FieldDef {
 
 func goTypeToFieldType(t reflect.Type) FieldType {
 	switch t.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		inner := goTypeToFieldType(t.Elem())
 		if inner == FieldTypeNumber {
 			return FieldTypeOptionalNumber

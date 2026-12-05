@@ -55,7 +55,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version-file: go.mod
 
       - name: Install libusb (Ubuntu)
         if: startsWith(matrix.os, 'ubuntu')
@@ -67,19 +67,26 @@ jobs:
         if: startsWith(matrix.os, 'macos')
         run: brew install libusb pkg-config
 
-      - name: Install libusb (Windows)
+      - name: Install Windows C toolchain and libusb
         if: matrix.os == 'windows-latest'
-        run: |
-          vcpkg integrate install
-          vcpkg install libusb:x64-windows
-        shell: cmd
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libusb
 
       - name: Set Windows environment
         if: matrix.os == 'windows-latest'
         run: |
-          echo "CGO_CFLAGS=-IC:/vcpkg/installed/x64-windows/include/libusb-1.0" >> $env:GITHUB_ENV
-          echo "CGO_LDFLAGS=-LC:/vcpkg/installed/x64-windows/lib -lusb-1.0" >> $env:GITHUB_ENV
-          echo "PKG_CONFIG_PATH=C:/vcpkg/installed/x64-windows/lib/pkgconfig" >> $env:GITHUB_ENV
+          $prefix = "${{ steps.msys2.outputs.msys2-location }}/ucrt64"
+          "CC=$prefix/bin/gcc.exe" >> $env:GITHUB_ENV
+          "PKG_CONFIG=$prefix/bin/pkg-config.exe" >> $env:GITHUB_ENV
+          "PKG_CONFIG_PATH=$prefix/lib/pkgconfig" >> $env:GITHUB_ENV
+          "$prefix/bin" >> $env:GITHUB_PATH
+          "LIBUSB_DLL=$prefix/bin/libusb-1.0.dll" >> $env:GITHUB_ENV
         shell: pwsh
 
       - name: Build binary
@@ -107,20 +114,20 @@ jobs:
         if: matrix.os == 'windows-latest'
         run: |
           # Copy libusb DLL
-          cp C:/vcpkg/installed/x64-windows/bin/libusb-1.0.dll .
+          Copy-Item $env:LIBUSB_DLL .
           Compress-Archive -Path sensorpanel-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.suffix }},libusb-1.0.dll,README.md,LICENSE -DestinationPath sensorpanel-${{ matrix.goos }}-${{ matrix.goarch }}.zip
         shell: pwsh
 
       - name: Upload release asset (Unix)
         if: matrix.os != 'windows-latest'
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
           files: sensorpanel-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz
 
       - name: Upload release asset (Windows)
         if: matrix.os == 'windows-latest'
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
           files: sensorpanel-${{ matrix.goos }}-${{ matrix.goarch }}.zip
@@ -144,7 +151,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Upload checksums
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.release-please.outputs.tag_name }}
           files: assets/SHA256SUMS.txt

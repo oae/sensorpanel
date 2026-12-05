@@ -1,4 +1,4 @@
-// cmd/run.go - Main dashboard run command
+// Package cmd implements SensorPanel's command-line interface.
 package cmd
 
 import (

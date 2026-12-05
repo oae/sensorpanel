@@ -1,4 +1,4 @@
-// cmd/theme.go - Theme management commands
+// Package cmd implements SensorPanel's command-line interface.
 package cmd
 
 import (

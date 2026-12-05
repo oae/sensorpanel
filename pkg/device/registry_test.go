@@ -53,7 +53,7 @@ func TestFindByVIDPID(t *testing.T) {
 		p := FindByVIDPID(tt.vid, tt.pid)
 		if tt.wantID == "" {
 			// We expect not to find QTKeJi, but might find mock if registered
-			if p != nil && p.ID() == "qtkeji" && !(tt.vid == 0x1908) {
+			if p != nil && p.ID() == "qtkeji" && (tt.vid != 0x1908) {
 				t.Errorf("FindByVIDPID(%04x, %04x) = %v, want nil", tt.vid, tt.pid, p.ID())
 			}
 		} else {
