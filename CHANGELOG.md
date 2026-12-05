@@ -19,6 +19,29 @@
 
 * document media modes, music requirements, lyrics behavior, refresh intervals, and service configuration
 
+## [1.2.0](https://github.com/oae/sensorpanel/compare/v1.1.0...v1.2.0) (2026-12-05)
+
+
+### Features
+
+* add image, GIF, and music display modes ([7de9f78](https://github.com/oae/sensorpanel/commit/7de9f78c1063aef40c55f3d35d51976766a1c4b1))
+* add native Trofeo renderer and adaptive power mode ([10b65a8](https://github.com/oae/sensorpanel/commit/10b65a8a36c4ed91b250d07f7677f998a927f2de))
+* add regional display updates ([1a42bb6](https://github.com/oae/sensorpanel/commit/1a42bb6cd5bbc43872dae04a66998e748425ca36))
+* **native:** add management studio and Caelestia theme ([86eaf01](https://github.com/oae/sensorpanel/commit/86eaf01818c6d0e1ae880c131824424643eb0fd4))
+* sync Caelestia palette and wallpaper ([609a8a1](https://github.com/oae/sensorpanel/commit/609a8a191bf7283cb5f3637ed738c1faddff1d85))
+
+
+### Bug Fixes
+
+* **activity:** handle input disconnects and KVM hotplug ([c1d9586](https://github.com/oae/sensorpanel/commit/c1d958654032f2529c1a4093e1f5c8699425f1f6))
+* **ci:** repair Windows toolchain and migrate lint action to v2 ([1c0f503](https://github.com/oae/sensorpanel/commit/1c0f5033b490da34ea2b9a2e8bd56276bb526498))
+* **native:** preserve frame cadence during input activity ([8865dcc](https://github.com/oae/sensorpanel/commit/8865dcc22db38b8e34554225f993092857965a86))
+
+
+### Performance Improvements
+
+* optimize native renderer and idle mode ([49f091c](https://github.com/oae/sensorpanel/commit/49f091c92b4768bc089df58ba2f8f7603b2e815e))
+
 ## [1.1.0](https://github.com/oae/sensorpanel/compare/v1.0.2...v1.1.0) (2026-01-31)
 
 
