@@ -78,6 +78,27 @@ theme, JPEG quality 68) were:
 These percentages represent one logical CPU core. Exact values vary by CPU,
 animation complexity, JPEG quality, and USB controller.
 
+## Linux input hotplug and USB KVMs
+
+The idle monitor uses nonblocking evdev reads with epoll. Switching a USB KVM
+disconnects its input devices; Linux may assign different event nodes when the
+KVM switches back. Disconnected nodes must be unregistered and closed on
+hangup, read errors, or EOF. Retrying them leaves epoll immediately ready and
+can consume a full CPU core with millions of failed reads per second, even
+while the display renders at only 1 FPS.
+
+The monitor rescans input paths once per second and checks device identity so
+reconnections and reused event-node names are handled automatically. With no
+readable devices it reports active, rather than leaving the dashboard stuck in
+idle mode. Shutdown and device cleanup are owned by the watcher goroutine.
+
+Regression tests use pipes and real epoll hangups, without requiring access to
+physical input devices:
+
+```bash
+go test -race ./pkg/activity
+```
+
 ## Build requirements
 
 Linux packages and release builds should include `libjpeg-turbo` and use:

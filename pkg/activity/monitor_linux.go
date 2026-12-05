@@ -17,48 +17,87 @@ import (
 // It works on Wayland without compositor-specific IPC and requires read access
 // to /dev/input.
 type evdevMonitor struct {
-	lastInput atomic.Int64
-	files     []*os.File
-	done      chan struct{}
-	events    chan struct{}
-	epollFD   int
-	once      sync.Once
+	lastInput   atomic.Int64
+	deviceCount atomic.Int64
+	files       map[int]*os.File
+	paths       func() []string
+	done        chan struct{}
+	stopped     chan struct{}
+	events      chan struct{}
+	epollFD     int
+	once        sync.Once
 }
 
 func newMonitor(_ time.Duration) Monitor {
-	epollFD, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	m, err := newEvdevMonitor(inputEventPaths)
 	if err != nil {
 		return activeMonitor{}
 	}
+	return m
+}
+
+func newEvdevMonitor(paths func() []string) (*evdevMonitor, error) {
+	epollFD, err := unix.EpollCreate1(unix.EPOLL_CLOEXEC)
+	if err != nil {
+		return nil, err
+	}
 	m := &evdevMonitor{
 		done:    make(chan struct{}),
+		stopped: make(chan struct{}),
 		events:  make(chan struct{}, 1),
 		epollFD: epollFD,
+		files:   make(map[int]*os.File),
+		paths:   paths,
 	}
 	m.lastInput.Store(time.Now().UnixNano())
-	for _, path := range inputEventPaths() {
+	m.syncDevices()
+	go m.watch()
+	return m, nil
+}
+
+// syncDevices runs only on the watcher goroutine after initial setup. Rescanning
+// also handles receivers that disappear during sleep and return at a new node.
+func (m *evdevMonitor) syncDevices() {
+	paths := make(map[string]bool)
+	for _, path := range m.paths() {
+		paths[path] = true
+	}
+	for fd, file := range m.files {
+		current, err := os.Stat(file.Name())
+		opened, statErr := file.Stat()
+		if !paths[file.Name()] || err != nil || statErr != nil || !os.SameFile(current, opened) {
+			m.removeDevice(fd)
+			continue
+		}
+		delete(paths, file.Name())
+	}
+	for path := range paths {
 		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		if err != nil {
 			continue
 		}
 		file := os.NewFile(uintptr(fd), path)
-		if err := unix.EpollCtl(epollFD, unix.EPOLL_CTL_ADD, fd, &unix.EpollEvent{
+		if err := unix.EpollCtl(m.epollFD, unix.EPOLL_CTL_ADD, fd, &unix.EpollEvent{
 			Events: unix.EPOLLIN,
 			Fd:     int32(fd),
 		}); err != nil {
 			_ = file.Close()
 			continue
 		}
-		m.files = append(m.files, file)
+		m.files[fd] = file
 	}
-	// Without input permission, report active rather than unexpectedly dropping
-	// a dashboard into low-power mode.
-	if len(m.files) == 0 {
-		_ = unix.Close(epollFD)
-		return activeMonitor{}
+	m.deviceCount.Store(int64(len(m.files)))
+}
+
+func (m *evdevMonitor) removeDevice(fd int) {
+	if file, ok := m.files[fd]; ok {
+		// EPOLLHUP/EPOLLERR are level-triggered: leaving a disconnected input
+		// node registered makes epoll and read spin forever (usually ENODEV).
+		_ = unix.EpollCtl(m.epollFD, unix.EPOLL_CTL_DEL, fd, nil)
+		_ = file.Close()
+		delete(m.files, fd)
+		m.deviceCount.Store(int64(len(m.files)))
 	}
-	go m.watch()
-	return m
 }
 
 func inputEventPaths() []string {
@@ -83,10 +122,18 @@ func inputEventPaths() []string {
 }
 
 func (m *evdevMonitor) watch() {
+	defer close(m.stopped)
+	defer func() {
+		for fd := range m.files {
+			m.removeDevice(fd)
+		}
+		_ = unix.Close(m.epollFD)
+	}()
 	epollEvents := make([]unix.EpollEvent, 16)
 	timevalSize := int(unsafe.Sizeof(unix.Timeval{}))
 	eventSize := timevalSize + 8
 	buffer := make([]byte, eventSize*32)
+	nextScan := time.Now().Add(time.Second)
 	for {
 		count, err := unix.EpollWait(m.epollFD, epollEvents, 1000)
 		if err != nil {
@@ -96,8 +143,17 @@ func (m *evdevMonitor) watch() {
 			return
 		}
 		for i := 0; i < count; i++ {
-			n, readErr := unix.Read(int(epollEvents[i].Fd), buffer)
-			if readErr != nil && readErr != unix.EAGAIN {
+			fd := int(epollEvents[i].Fd)
+			if epollEvents[i].Events&(unix.EPOLLHUP|unix.EPOLLERR) != 0 {
+				m.removeDevice(fd)
+				continue
+			}
+			n, readErr := unix.Read(fd, buffer)
+			if readErr == unix.EAGAIN || readErr == unix.EINTR {
+				continue
+			}
+			if readErr != nil || n == 0 {
+				m.removeDevice(fd)
 				continue
 			}
 			meaningful := false
@@ -122,11 +178,17 @@ func (m *evdevMonitor) watch() {
 			return
 		default:
 		}
+		if !time.Now().Before(nextScan) {
+			m.syncDevices()
+			nextScan = time.Now().Add(time.Second)
+		}
 	}
 }
 
 func (m *evdevMonitor) Idle() bool {
-	return time.Since(time.Unix(0, m.lastInput.Load())) >= time.Second
+	// Without readable input devices, keep the dashboard active. Continue
+	// rescanning so permissions changes and newly connected devices recover.
+	return m.deviceCount.Load() > 0 && time.Since(time.Unix(0, m.lastInput.Load())) >= time.Second
 }
 
 func (m *evdevMonitor) Events() <-chan struct{} { return m.events }
@@ -134,14 +196,8 @@ func (m *evdevMonitor) Events() <-chan struct{} { return m.events }
 func (m *evdevMonitor) Close() {
 	m.once.Do(func() {
 		close(m.done)
-		if m.epollFD >= 0 {
-			_ = unix.Close(m.epollFD)
-			m.epollFD = -1
-		}
-		for _, file := range m.files {
-			_ = file.Close()
-		}
 	})
+	<-m.stopped
 }
 
 type activeMonitor struct{}
