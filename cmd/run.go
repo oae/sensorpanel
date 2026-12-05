@@ -828,8 +828,12 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 			}
 			return nil
 		case <-activityMonitor.Events():
-			idleSince = time.Time{}
-			state.forceDisplay = true
+			if !state.wakeFromIdle(mode, &idleSince) {
+				// Activity is not a frame clock. In active mode, preserve the
+				// scheduled deadline instead of encoding/sending a USB frame
+				// for every mouse event (even with a 1 FPS theme).
+				continue
+			}
 			nextFrame = time.Now()
 			resetTimer(nextFrame)
 		case request := <-reloadRequests:
@@ -1081,6 +1085,17 @@ func renderThemeFrame(dev *panel.Device, frameUpdater *panel.FrameUpdater, colle
 
 	*frameCount++
 	return nil
+}
+
+// wakeFromIdle requests exactly one immediate frame when activity resumes.
+// Subsequent activity must not override the active-mode frame cadence.
+func (state *themeFrameState) wakeFromIdle(mode string, idleSince *time.Time) bool {
+	*idleSince = time.Time{}
+	if mode != "idle" {
+		return false
+	}
+	state.forceDisplay = true
+	return true
 }
 
 func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, render *nativerender.Renderer, state *themeFrameState, frameCount *int, lowPower ...bool) (bool, error) {

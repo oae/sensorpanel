@@ -28,6 +28,12 @@ During active playback:
 The scheduler uses monotonic deadlines. If work misses a deadline it drops the
 obsolete animation position instead of building a queue.
 
+Input activity resets the idle countdown, but is not a frame clock. Only the
+first input while in idle mode requests an immediate active frame. Mouse
+movement and scrolling while already active leave the configured frame deadline
+unchanged, avoiding bursts of JPEG encoding and USB transfers above the theme's
+target FPS.
+
 For a static image or sensor-only V2 scene, the scheduler caps rendering to the
 sensor collection cadence. A configured `active_fps: 24` therefore does not
 cause 24 identical renders per second when no multi-frame background exists.
