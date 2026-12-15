@@ -18,6 +18,12 @@ Requires google-chrome-stable (or --chrome) and Pillow.
   scripts/render-night-flight                 everything
   scripts/render-night-flight --only sprites  one part: frames, sprites, idle
   scripts/render-night-flight --jobs 8 --quality 88
+
+A theme variant (another character) renders from its own source into its own
+folder, leaving the shared sprites alone:
+
+  scripts/render-night-flight --source themes/night-flight/source/night-flight-wanderer.html \\
+      --assets-out themes/night-flight/assets/variants/wanderer --skip-sprites
 """
 import argparse
 import base64
@@ -199,8 +205,8 @@ def save_jpeg(img, path, quality, subsampling):
     img.convert("RGB").save(path, "JPEG", quality=quality, optimize=True, subsampling=subsampling, progressive=False)
 
 
-def render_frames(chrome, page, tmp, out, quality, jobs):
-    folder = out / "assets" / "background"
+def render_frames(chrome, page, tmp, assets, quality, jobs):
+    folder = assets / "background"
     folder.mkdir(parents=True, exist_ok=True)
 
     def worker(j):
@@ -225,8 +231,8 @@ def render_frames(chrome, page, tmp, out, quality, jobs):
     return sum(p.stat().st_size for p in folder.glob("frame_*.jpg"))
 
 
-def render_sprites(chrome, page, tmp, out):
-    folder = out / "assets" / "sprites"
+def render_sprites(chrome, page, tmp, assets):
+    folder = assets / "sprites"
     folder.mkdir(parents=True, exist_ok=True)
     placement = {}
     browser = Chrome(chrome, page, tmp, transparent=True)
@@ -238,13 +244,13 @@ def render_sprites(chrome, page, tmp, out):
         img.crop(box).save(folder / (name + ".png"), optimize=True)
         placement[name] = {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
     browser.close()
-    (out / "assets" / "sprites.json").write_text(json.dumps(placement, indent=2) + "\n")
+    (assets / "sprites.json").write_text(json.dumps(placement, indent=2) + "\n")
     print("sprite placement:", json.dumps(placement))
     return sum(p.stat().st_size for p in folder.glob("*.png"))
 
 
-def render_idle(chrome, page, tmp, out):
-    path = out / "assets" / "idle-background.jpg"
+def render_idle(chrome, page, tmp, assets):
+    path = assets / "idle-background.jpg"
     path.parent.mkdir(parents=True, exist_ok=True)
     browser = Chrome(chrome, page, tmp)
     img = browser.shot("idle-background", "layer=idle-bg")
@@ -258,24 +264,29 @@ def main():
     theme = here.parent / "themes" / "night-flight"
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--theme", type=Path, default=theme, help="theme directory (default: themes/night-flight)")
+    ap.add_argument("--source", type=Path, help="source page (default: <theme>/source/night-flight.html)")
+    ap.add_argument("--assets-out", type=Path,
+                    help="folder that receives background/, idle-background.jpg and sprites (default: <theme>/assets)")
+    ap.add_argument("--skip-sprites", action="store_true", help="leave the sprites and sprites.json alone")
     ap.add_argument("--only", choices=["frames", "sprites", "idle"], help="render one part")
     ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop frames")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
     ap.add_argument("--chrome", help="Chrome binary")
     args = ap.parse_args()
 
-    page = args.theme / "source" / "night-flight.html"
+    page = (args.source or args.theme / "source" / "night-flight.html").resolve()
+    assets = args.assets_out or args.theme / "assets"
     if not page.exists():
         sys.exit(f"missing {page}")
     chrome = find_chrome(args.chrome)
     with tempfile.TemporaryDirectory(prefix="night-flight-") as tmp:
         sizes = {}
-        if args.only in (None, "sprites"):
-            sizes["sprites"] = render_sprites(chrome, page, tmp, args.theme)
+        if args.only in (None, "sprites") and not args.skip_sprites:
+            sizes["sprites"] = render_sprites(chrome, page, tmp, assets)
         if args.only in (None, "idle"):
-            sizes["idle background"] = render_idle(chrome, page, tmp, args.theme)
+            sizes["idle background"] = render_idle(chrome, page, tmp, assets)
         if args.only in (None, "frames"):
-            sizes["frames"] = render_frames(chrome, page, tmp, args.theme, args.quality, args.jobs)
+            sizes["frames"] = render_frames(chrome, page, tmp, assets, args.quality, args.jobs)
     total = 0
     for k, v in sizes.items():
         total += v
