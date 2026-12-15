@@ -48,6 +48,7 @@ frames over USB bulk transfers.`,
 		live, _ := cmd.Flags().GetBool("live")
 		frameCache, _ := cmd.Flags().GetBool("frame-cache")
 		verifyFrames, _ := cmd.Flags().GetBool("verify-frames")
+		settle, _ := cmd.Flags().GetDuration("settle")
 		runFrameCache = frameCache
 
 		dev, err := openConfiguredDevice()
@@ -76,6 +77,7 @@ frames over USB bulk transfers.`,
 				HeapProfile:      heapProfile,
 				Live:             live,
 				VerifyFrames:     verifyFrames,
+				Settle:           settle,
 			})
 		}
 		if animation {
@@ -205,6 +207,7 @@ func init() {
 	benchmarkCmd.Flags().String("heap-profile", "", "Write a Go heap profile after the native benchmark")
 	benchmarkCmd.Flags().Bool("frame-cache", true, "Use the frame cache for animated native frames, as the run command does")
 	benchmarkCmd.Flags().Bool("verify-frames", false, "Check every frame-cache frame against the plain path's JPEG (costs the CPU the cache saves)")
+	benchmarkCmd.Flags().Duration("settle", 0, "Run the native theme this long before measuring (an animation loop's first pass costs more)")
 	benchmarkCmd.Flags().Bool("live", false, "Benchmark the native theme with the dashboard's saved chart history and external data")
 }
 
@@ -216,8 +219,9 @@ type nativeBenchmarkOptions struct {
 	JSON             bool
 	CPUProfile       string
 	HeapProfile      string
-	Live             bool // use the dashboard's saved chart history and external data
-	VerifyFrames     bool // compare every frame-cache frame with the plain path's JPEG
+	Live             bool          // use the dashboard's saved chart history and external data
+	Settle           time.Duration // unmeasured run before the benchmark
+	VerifyFrames     bool          // compare every frame-cache frame with the plain path's JPEG
 }
 
 func runNativeThemeBenchmark(dev *panel.Device, themeName string, options nativeBenchmarkOptions) error {
@@ -301,6 +305,22 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	frames := 0
 	attempts := 0
 	timings := make([]nativeFrameTiming, 0, int(options.Duration.Seconds()*targetFPS)+1)
+	interval := time.Duration(float64(time.Second) / targetFPS)
+	if options.Settle > 0 {
+		// Run unmeasured first, so that one-time work (the first pass of an
+		// animation loop) is not counted.
+		settled := 0
+		next := time.Now()
+		for deadline := next.Add(options.Settle); time.Now().Before(deadline); {
+			if _, err := renderNativeThemeFrame(dev, collector, render, state, &settled, options.Mode == "idle"); err != nil {
+				return err
+			}
+			next = next.Add(interval)
+			if wait := time.Until(next); wait > 0 {
+				time.Sleep(wait)
+			}
+		}
+	}
 	var cpuFile *os.File
 	if options.CPUProfile != "" {
 		cpuFile, err = os.Create(options.CPUProfile)
@@ -323,7 +343,6 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	cpuStarted := processCPUTime()
 	started := time.Now()
 	deadline := started.Add(options.Duration)
-	interval := time.Duration(float64(time.Second) / targetFPS)
 	next := started
 	for time.Now().Before(deadline) {
 		attempts++
