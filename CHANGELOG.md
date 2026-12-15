@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.3.0](https://github.com/oae/sensorpanel/compare/v1.2.0...v1.3.0) (2026-12-15)
+
+
+### Features
+
+* **cli:** benchmark --settle runs a native theme unmeasured first ([4f0c3b7](https://github.com/oae/sensorpanel/commit/4f0c3b7103d18c83bf90c5b1f3b81822e9a184b2))
+* **cli:** snapshot-native --live uses the dashboard's history and external data ([0973d36](https://github.com/oae/sensorpanel/commit/0973d365dad8af2bf9428f0d5e0c082ca7d916bb))
+* **external:** add event detail and text ellipsis ([08db0f5](https://github.com/oae/sensorpanel/commit/08db0f56e4b5a2d37fb8a3682a1a9effd096141d))
+* **jpegcodec:** splice baseline JPEG streams MCU by MCU ([6ff49f0](https://github.com/oae/sensorpanel/commit/6ff49f0ce8d3042822b6203c83264b47ba07d0bd))
+* **native:** add external data, idle layouts and richer widgets ([c7eac0c](https://github.com/oae/sensorpanel/commit/c7eac0c964e59a3302cb0545e4f80ce225439b65))
+* **nativerender:** add a marker tick to bar widgets ([aff5c16](https://github.com/oae/sensorpanel/commit/aff5c16aae2fae74dce78492cbddc247c3f688bf))
+* **nativerender:** autoscale chart tops with auto_max, scale groups and a scale label ([3783e75](https://github.com/oae/sensorpanel/commit/3783e755e281c144b8d51455ec5097fc29b5347b))
+* **nativerender:** smooth time-axis charts with smooth_seconds ([b9bb803](https://github.com/oae/sensorpanel/commit/b9bb80342ad2e0b5112877139f4b67c9a7a14948))
+* **theme:** add the Night Flight anime theme ([64d6e44](https://github.com/oae/sensorpanel/commit/64d6e447c86ea900374b1792f118ff315afcda2e))
+* **theme:** Night Flight active view shows a live AGENTS list instead of the event log ([d2b3aea](https://github.com/oae/sensorpanel/commit/d2b3aea083f9e0164fa9b52aeb015da5944f091a))
+* **theme:** Night Flight agent rows show project and machine, status on the right ([b8e25fe](https://github.com/oae/sensorpanel/commit/b8e25fe1fa283820d5fbde58c49ddcdfa1dff51d))
+* **theme:** Night Flight limits with remaining and pace tick, slimmer event log ([8fc2bb4](https://github.com/oae/sensorpanel/commit/8fc2bb48e8d583ae65ed55eeefbd8e8f0d38990d))
+* **theme:** Night Flight load chart shows 30 minutes on an autoscaled axis ([e8f083e](https://github.com/oae/sensorpanel/commit/e8f083e66ad4f471abde6091b9bd2c97eb970d40))
+* **theme:** readable two-line event log, Claude-only limits and show name ([56dec2f](https://github.com/oae/sensorpanel/commit/56dec2f3f643e7a00cb7e4829e6e2d410d203053))
+
+
+### Bug Fixes
+
+* **caelestia:** keep another active theme when syncing the wallpaper ([07686f8](https://github.com/oae/sensorpanel/commit/07686f8af171cf8bc5b5afcd6f35f8e6aa57b500))
+* **nativerender:** let the frame cache return after it stepped aside ([4bc8b4a](https://github.com/oae/sensorpanel/commit/4bc8b4a7f9d877c1aa0a5a51dcdaddf4dc7f130f))
+* **theme:** align the Night Flight limits reset label with the title ([d53bef7](https://github.com/oae/sensorpanel/commit/d53bef7d19f3957cd6b1ede3ae1f2172902d87c4))
+* **theme:** give the Night Flight show name its own line in the footer ([5876fac](https://github.com/oae/sensorpanel/commit/5876fac2ccca02652b33d986f9d948d6acbb36c2))
+
+
+### Performance Improvements
+
+* **jpegcodec:** move spliced bits a word at a time ([ac43ae0](https://github.com/oae/sensorpanel/commit/ac43ae093e5a9670fc8e6e976cfa03d081c2c8f8))
+* **nativerender:** build animated frames from the previous loop's JPEG data ([683395b](https://github.com/oae/sensorpanel/commit/683395b71f51b86db886828abc0d1a6ce67236b1))
+* **nativerender:** halve the cost of redrawing the overlay ([a8456bb](https://github.com/oae/sensorpanel/commit/a8456bbe7662d65186a32e33e0d4fa5baf88a1be))
+* **panel:** send an LY frame in one bulk transfer ([c269933](https://github.com/oae/sensorpanel/commit/c2699334994d0d9e48b5e4d9f377a76d0077409c))
+* **sensors:** collect readings the theme does not show less often ([7d9bb15](https://github.com/oae/sensorpanel/commit/7d9bb158e7dd1011dcc4802cfbe38af0151a554d))
+
 ## [1.2.0](https://github.com/oae/sensorpanel/compare/v1.1.0...v1.2.0) (2026-12-15)
 
 
