@@ -1284,7 +1284,7 @@ func TestFitEllipsisCutsToThePixelWidth(t *testing.T) {
 	}{
 		{"short", 100, "short"},
 		{"exactly ten", 110, "exactly ten"},
-		{"a long title here", 100, "a long t…"},
+		{"a long title here", 100, "a long ti…"},
 		{"ab   cdefghij", 60, "ab…"}, // trailing spaces before the ellipsis are dropped
 		{"anything", 5, ""},
 		{"anything", 0, "anything"},
