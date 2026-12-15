@@ -3,6 +3,7 @@ package nativerender
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"image"
@@ -79,6 +80,7 @@ type Renderer struct {
 	historyChanged bool
 	scaleGroups    map[string][]Widget // chart widgets by style.scale_group
 	chart          chartScratch
+	coverColumns   []int32 // scratch of drawImageCover
 	signatureTerms []signatureTerm
 }
 
@@ -756,21 +758,35 @@ func rotateRGBAInto(dst, src *image.RGBA, degrees int) {
 		}
 		return
 	}
-	for dy := 0; dy < expectedHeight; dy++ {
-		dstOffset := dy * dst.Stride
-		for dx := 0; dx < expectedWidth; dx++ {
-			var sx, sy int
-			switch degrees {
-			case 90:
-				sx, sy = dy, height-1-dx
-			case 180:
-				sx, sy = width-1-dx, height-1-dy
-			case 270:
-				sx, sy = width-1-dy, dx
+	if degrees == 180 {
+		for dy := 0; dy < height; dy++ {
+			to := dst.Pix[dy*dst.Stride:][:width*4]
+			from := src.Pix[(height-1-dy)*src.Stride:][:width*4]
+			for dx := 0; dx < width; dx++ {
+				binary.LittleEndian.PutUint32(to[dx*4:], binary.LittleEndian.Uint32(from[(width-1-dx)*4:]))
 			}
-			srcOffset := sy*src.Stride + sx*4
-			copy(dst.Pix[dstOffset:dstOffset+4], src.Pix[srcOffset:srcOffset+4])
-			dstOffset += 4
+		}
+		return
+	}
+	// A quarter turn reads the source down its columns. Going tile by tile
+	// keeps both the columns read and the rows written in the L1 cache.
+	const tile = 64
+	for y0 := 0; y0 < expectedHeight; y0 += tile {
+		y1 := min(y0+tile, expectedHeight)
+		for x0 := 0; x0 < expectedWidth; x0 += tile {
+			x1 := min(x0+tile, expectedWidth)
+			for dy := y0; dy < y1; dy++ {
+				to := dst.Pix[dy*dst.Stride+x0*4:][:(x1-x0)*4]
+				// 90: source pixel (dy, height-1-dx); 270: (width-1-dy, dx).
+				from, step := (height-1-x0)*src.Stride+dy*4, -src.Stride
+				if degrees == 270 {
+					from, step = x0*src.Stride+(width-1-dy)*4, src.Stride
+				}
+				for i := 0; i < len(to); i += 4 {
+					binary.LittleEndian.PutUint32(to[i:], binary.LittleEndian.Uint32(src.Pix[from:]))
+					from += step
+				}
+			}
 		}
 	}
 }

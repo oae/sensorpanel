@@ -271,12 +271,25 @@ func (r *Renderer) drawScene(scene *v2Scene, widgets []Widget, base func(*image.
 		}
 		scene.v2Layers[mode] = layer
 	}
-	copy(img.Pix, layer.Pix)
+	copyCached(img.Pix, layer.Pix)
 	for _, widget := range scene.v2Dynamic {
 		if r.widgetShown(widget, data) {
 			r.drawV2Widget(img, data, now, widget)
 		}
 	}
+}
+
+// copyCached copies a large buffer that is read again straight away. One big
+// copy goes around the CPU caches (the runtime uses non-temporal stores above
+// about a megabyte), and whoever reads the copy next then waits for memory;
+// in pieces it stays cached.
+func copyCached(dst, src []byte) {
+	const piece = 128 << 10
+	for len(src) > piece && len(dst) > piece {
+		copy(dst[:piece], src[:piece])
+		dst, src = dst[piece:], src[piece:]
+	}
+	copy(dst, src)
 }
 
 // HasIdleLayout reports whether the theme draws its own idle screen.
@@ -530,6 +543,12 @@ func (r *Renderer) roundedBorder(img *image.RGBA, rect image.Rectangle, radius, 
 	innerRadius := max(0, radius-width)
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
+			// Rows between the inner corners are inside the inner shape
+			// from its left edge to its right one: nothing is painted there.
+			if x == inner.Min.X && y >= inner.Min.Y+innerRadius && y < inner.Max.Y-innerRadius && inner.Max.X > x {
+				x = inner.Max.X - 1
+				continue
+			}
 			if insideRoundedRect(x, y, rect, radius) && !insideRoundedRect(x, y, inner, innerRadius) {
 				r.blend(img, x, y, stroke)
 			}
@@ -1422,11 +1441,22 @@ func (r *Renderer) drawImageCover(dst *image.RGBA, rect image.Rectangle, src *im
 	offsetX, offsetY := (scaledW-float64(rect.Dx()))/2, (scaledH-float64(rect.Dy()))/2
 	alpha := clamp(opacity, 0, 1)
 	fade := uint32(alpha*255 + 0.5)
+	// The source column of every destination column is the same in each row.
+	columns := r.coverColumns[:0]
+	for x := 0; x < rect.Dx(); x++ {
+		columns = append(columns, int32(min(sw-1, max(0, int((float64(x)+offsetX)/scale)))))
+	}
+	r.coverColumns = columns
+	atOrigin := src.Rect.Min == image.Point{}
 	for y := 0; y < rect.Dy(); y++ {
 		sy := min(sh-1, max(0, int((float64(y)+offsetY)/scale)))
-		for x := 0; x < rect.Dx(); x++ {
-			sx := min(sw-1, max(0, int((float64(x)+offsetX)/scale)))
-			source := src.RGBAAt(sx, sy)
+		targetRow := dst.Pix[dst.PixOffset(rect.Min.X, rect.Min.Y+y):]
+		for x, sx := range columns {
+			source := src.RGBAAt(int(sx), sy)
+			if atOrigin {
+				pixel := src.Pix[sy*src.Stride+int(sx)*4:][:4]
+				source = color.RGBA{R: pixel[0], G: pixel[1], B: pixel[2], A: pixel[3]}
+			}
 			if !r.accurateBlend {
 				// Legacy: the premultiplied pixel is blended as if it were straight.
 				source.A = uint8(float64(source.A) * alpha)
@@ -1439,22 +1469,19 @@ func (r *Renderer) drawImageCover(dst *image.RGBA, rect image.Rectangle, src *im
 					B: uint8((uint32(source.B)*fade + 127) / 255), A: uint8((uint32(source.A)*fade + 127) / 255),
 				}
 			}
+			target := targetRow[x*4:][:4]
 			switch source.A {
 			case 0:
 				continue
 			case 255:
-				dst.SetRGBA(rect.Min.X+x, rect.Min.Y+y, source)
+				target[0], target[1], target[2], target[3] = source.R, source.G, source.B, source.A
 				continue
 			}
-			target := dst.RGBAAt(rect.Min.X+x, rect.Min.Y+y)
 			inverse := 255 - uint32(source.A)
-			over := func(top, under uint8) uint8 {
-				return uint8(min(255, uint32(top)+(uint32(under)*inverse+127)/255))
-			}
-			dst.SetRGBA(rect.Min.X+x, rect.Min.Y+y, color.RGBA{
-				R: over(source.R, target.R), G: over(source.G, target.G), B: over(source.B, target.B),
-				A: uint8(min(255, uint32(source.A)+(uint32(target.A)*inverse+127)/255)),
-			})
+			target[0] = uint8(min(255, uint32(source.R)+(uint32(target[0])*inverse+127)/255))
+			target[1] = uint8(min(255, uint32(source.G)+(uint32(target[1])*inverse+127)/255))
+			target[2] = uint8(min(255, uint32(source.B)+(uint32(target[2])*inverse+127)/255))
+			target[3] = uint8(min(255, uint32(source.A)+(uint32(target[3])*inverse+127)/255))
 		}
 	}
 }

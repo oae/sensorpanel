@@ -1,6 +1,7 @@
 package nativerender
 
 import (
+	"bytes"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -57,5 +58,54 @@ func TestWireBackgroundCacheAndRender(t *testing.T) {
 	render.RenderBackgroundInto(dst, time.Now())
 	if dst.RGBAAt(8, 16).A != 255 {
 		t.Fatal("wire background was not rendered")
+	}
+}
+
+// rotateRGBAReference is the plain per-pixel rotation rotateRGBAInto has to
+// match.
+func rotateRGBAReference(dst, src *image.RGBA, degrees int) {
+	width, height := src.Bounds().Dx(), src.Bounds().Dy()
+	for dy := 0; dy < dst.Bounds().Dy(); dy++ {
+		for dx := 0; dx < dst.Bounds().Dx(); dx++ {
+			sx, sy := dx, dy
+			switch degrees {
+			case 90:
+				sx, sy = dy, height-1-dx
+			case 180:
+				sx, sy = width-1-dx, height-1-dy
+			case 270:
+				sx, sy = width-1-dy, dx
+			}
+			dst.SetRGBA(dx, dy, src.RGBAAt(sx, sy))
+		}
+	}
+}
+
+func TestRotateRGBAIntoMatchesReference(t *testing.T) {
+	for _, size := range [][2]int{{462, 1920}, {1920, 462}, {1, 1}, {65, 3}, {7, 200}} {
+		src := image.NewRGBA(image.Rect(0, 0, size[0], size[1]))
+		for i := range src.Pix {
+			src.Pix[i] = uint8(i*31 + i/7)
+		}
+		for _, degrees := range []int{0, 90, 180, 270} {
+			w, h := size[0], size[1]
+			if degrees == 90 || degrees == 270 {
+				w, h = h, w
+			}
+			got, want := image.NewRGBA(image.Rect(0, 0, w, h)), image.NewRGBA(image.Rect(0, 0, w, h))
+			rotateRGBAInto(got, src, degrees)
+			rotateRGBAReference(want, src, degrees)
+			if !bytes.Equal(got.Pix, want.Pix) {
+				t.Fatalf("%dx%d rotated by %d differs from the reference", size[0], size[1], degrees)
+			}
+		}
+	}
+}
+
+func BenchmarkRotateWire(b *testing.B) {
+	src := image.NewRGBA(image.Rect(0, 0, 462, 1920))
+	dst := image.NewRGBA(image.Rect(0, 0, 1920, 462))
+	for i := 0; i < b.N; i++ {
+		rotateRGBAInto(dst, src, 90)
 	}
 }
