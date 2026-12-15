@@ -65,8 +65,14 @@ type Renderer struct {
 	assetFonts    map[string]*opentype.Font
 	fontFaces     map[string]font.Face
 	sortedWidgets []Widget
-	history       map[string][]historyPoint
-	v2Monochrome  bool
+	// Static V2 widgets are baked into one logical-size layer per palette
+	// (active, low-power); v2Dynamic is what is still drawn on every frame.
+	v2Static         []Widget
+	v2Dynamic        []Widget
+	v2Layers         [2]*image.RGBA
+	staticBackground *image.RGBA // finished output-orientation canvas background
+	history          map[string][]historyPoint
+	v2Monochrome     bool
 }
 
 // New creates a native renderer for the target logical display size.
@@ -112,6 +118,7 @@ func (r *Renderer) ConfigureWire(width, height, clockwiseDegrees int) error {
 	r.outputHeight = height
 	r.wireAngle = clockwiseDegrees
 	r.wireOutput = true
+	r.invalidateV2Caches()
 	return nil
 }
 
@@ -346,8 +353,10 @@ func (r *Renderer) RenderBackgroundInto(img *image.RGBA, now time.Time) {
 		return
 	}
 	if len(r.backgroundPaths) == 0 || r.backgroundFPS <= 0 {
-		draw.Draw(img, img.Bounds(), &image.Uniform{r.bg}, image.Point{}, draw.Src)
-		r.drawV2CanvasBackground(img)
+		if r.staticBackground == nil {
+			r.staticBackground = r.buildStaticBackground()
+		}
+		copyRGBA(img, r.staticBackground)
 		return
 	}
 	r.drawBackgroundSequence(img, now)
@@ -376,13 +385,14 @@ func (r *Renderer) RenderOverlay(data map[string]interface{}, now time.Time) *im
 
 // RenderOverlayInto draws into a caller-owned transparent canvas.
 func (r *Renderer) RenderOverlayInto(img *image.RGBA, data map[string]interface{}, now time.Time) {
-	clear(img.Pix)
 	switch r.theme.Layout {
 	case "trofeo_vertical_v1":
+		clear(img.Pix)
 		r.drawTrofeoVertical(img, data, now)
 	case "freeform_v2":
-		r.drawV2(img, data, now)
+		r.drawV2(img, data, now) // starts from its own cached base
 	default:
+		clear(img.Pix)
 		r.textAt(img, 24, 24, 3, "Unsupported native layout", r.text)
 		r.textAt(img, 24, 58, 2, r.theme.Layout, r.muted)
 	}
@@ -411,7 +421,23 @@ func (r *Renderer) RenderLowPowerInto(img *image.RGBA, data map[string]interface
 }
 
 func (r *Renderer) renderLowPowerLogical(img *image.RGBA, data map[string]interface{}, now time.Time) {
-	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+	r.withMonochrome(func() {
+		switch r.theme.Layout {
+		case "trofeo_vertical_v1":
+			draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+			r.drawTrofeoVertical(img, data, now)
+		case "freeform_v2":
+			r.drawV2(img, data, now)
+		default:
+			draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+			r.textAt(img, 24, 24, 3, "Unsupported native layout", r.text)
+		}
+	})
+}
+
+// withMonochrome runs draw with the low-power palette and restores the theme
+// colors afterwards.
+func (r *Renderer) withMonochrome(draw func()) {
 	accent, accent2, accent3, text, muted, panel, panelLine :=
 		r.accent, r.accent2, r.accent3, r.text, r.muted, r.panel, r.panelLine
 	r.accent = color.RGBA{0xd8, 0xd8, 0xd8, 0xff}
@@ -422,14 +448,7 @@ func (r *Renderer) renderLowPowerLogical(img *image.RGBA, data map[string]interf
 	r.panel = color.RGBA{0x08, 0x08, 0x08, 0xd8}
 	r.panelLine = color.RGBA{0x58, 0x58, 0x58, 0x88}
 	r.v2Monochrome = true
-	switch r.theme.Layout {
-	case "trofeo_vertical_v1":
-		r.drawTrofeoVertical(img, data, now)
-	case "freeform_v2":
-		r.drawV2(img, data, now)
-	default:
-		r.textAt(img, 24, 24, 3, "Unsupported native layout", r.text)
-	}
+	draw()
 	r.accent, r.accent2, r.accent3, r.text, r.muted, r.panel, r.panelLine =
 		accent, accent2, accent3, text, muted, panel, panelLine
 	r.v2Monochrome = false
@@ -678,6 +697,17 @@ func scaleCover(dst *image.RGBA, src image.Image) {
 			}
 			dst.Set(x, y, src.At(sx, sy))
 		}
+	}
+}
+
+// copyRGBA copies src into dst when both have the same size.
+func copyRGBA(dst, src *image.RGBA) {
+	if dst.Bounds().Dx() != src.Bounds().Dx() || dst.Bounds().Dy() != src.Bounds().Dy() {
+		return
+	}
+	rowBytes := src.Bounds().Dx() * 4
+	for y := 0; y < src.Bounds().Dy(); y++ {
+		copy(dst.Pix[y*dst.Stride:y*dst.Stride+rowBytes], src.Pix[y*src.Stride:y*src.Stride+rowBytes])
 	}
 }
 

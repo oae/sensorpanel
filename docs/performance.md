@@ -38,6 +38,17 @@ For a static image or sensor-only V2 scene, the scheduler caps rendering to the
 sensor collection cadence. A configured `active_fps: 24` therefore does not
 cause 24 identical renders per second when no multi-frame background exists.
 
+A V2 theme with a static wallpaper renders its canvas background once, at
+logical size, rotates it into the panel's orientation, and copies the finished
+canvas on later calls. Widgets that never change (panels, images and text
+without a binding) are painted once per palette into a logical-size layer; each
+overlay starts from a copy of that layer and draws only the remaining widgets.
+The active and low-power palettes keep separate layers. To keep z order exact,
+a static widget is baked only if it cannot touch anything drawn before it that
+is left out of the layer, so text, which is not clipped to its rect, claims a
+full-width band around its line. Loading assets or configuring the wire
+orientation discards both caches. Sequence backgrounds are not affected.
+
 In idle mode the video decoder is not used. The renderer redraws directly with
 a monochrome palette only after a visible value/minute change, then resends the
 cached pixels at 1 FPS to keep the panel firmware from restoring its splash

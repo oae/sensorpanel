@@ -28,6 +28,7 @@ type historyPoint struct {
 // LoadAssets loads V2 image assets from a theme directory. Video sequences
 // continue to use LoadBackgroundSequence so they retain the optimized JPEG path.
 func (r *Renderer) LoadAssets(baseDir string) error {
+	r.invalidateV2Caches()
 	for id, asset := range r.theme.Assets {
 		if asset.Type == "font" {
 			path := filepath.Join(baseDir, filepath.Clean(asset.Path))
@@ -122,19 +123,144 @@ func (r *Renderer) drawV2CanvasBackground(dst *image.RGBA) {
 	}
 }
 
-func (r *Renderer) drawV2(img *image.RGBA, data map[string]interface{}, now time.Time) {
-	if r.sortedWidgets == nil {
-		r.sortedWidgets = append([]Widget(nil), r.theme.Widgets...)
-		sort.SliceStable(r.sortedWidgets, func(i, j int) bool {
-			return r.sortedWidgets[i].ZIndex < r.sortedWidgets[j].ZIndex
-		})
+// buildStaticBackground paints the background colour and wallpaper at logical
+// size, like the widgets, and rotates the result into the output orientation.
+func (r *Renderer) buildStaticBackground() *image.RGBA {
+	canvas := image.NewRGBA(image.Rect(0, 0, r.width, r.height))
+	draw.Draw(canvas, canvas.Bounds(), &image.Uniform{r.bg}, image.Point{}, draw.Src)
+	r.drawV2CanvasBackground(canvas)
+	if !r.wireOutput {
+		return canvas
 	}
+	output := image.NewRGBA(image.Rect(0, 0, r.outputWidth, r.outputHeight))
+	rotateRGBAInto(output, canvas, r.wireAngle)
+	return output
+}
+
+// invalidateV2Caches drops everything derived from assets or the wire
+// orientation. The theme itself is immutable after New.
+func (r *Renderer) invalidateV2Caches() {
+	r.v2Layers = [2]*image.RGBA{}
+	r.staticBackground = nil
+}
+
+// splitV2Widgets sorts the visible widgets by z index and divides them into
+// those baked into the static layer and those drawn on every frame. Painting
+// the baked ones first changes the result only if a baked widget overlaps an
+// earlier widget that stays per-frame, so such a widget stays in the list too.
+func (r *Renderer) splitV2Widgets() {
+	if r.sortedWidgets != nil {
+		return
+	}
+	r.sortedWidgets = append([]Widget{}, r.theme.Widgets...)
+	sort.SliceStable(r.sortedWidgets, func(i, j int) bool {
+		return r.sortedWidgets[i].ZIndex < r.sortedWidgets[j].ZIndex
+	})
+	var unbaked []image.Rectangle
 	for _, widget := range r.sortedWidgets {
 		if widget.Visible != nil && !*widget.Visible {
 			continue
 		}
+		bounds := r.v2PaintBounds(widget)
+		if isStaticV2Widget(widget) && !overlapsAny(bounds, unbaked) {
+			r.v2Static = append(r.v2Static, widget)
+			continue
+		}
+		unbaked = append(unbaked, bounds)
+		r.v2Dynamic = append(r.v2Dynamic, widget)
+	}
+}
+
+// isStaticV2Widget reports whether a widget's pixels depend only on the theme,
+// its assets and the palette: no sensor data, history or clock.
+func isStaticV2Widget(widget Widget) bool {
+	switch widget.Type {
+	case "panel", "image":
+		return true
+	case "text":
+		return widget.Binding == nil && len(widget.Bindings) == 0
+	}
+	return false
+}
+
+func overlapsAny(rect image.Rectangle, others []image.Rectangle) bool {
+	for _, other := range others {
+		if rect.Overlaps(other) {
+			return true
+		}
+	}
+	return false
+}
+
+// v2PaintBounds returns a rectangle that contains every pixel drawV2Widget can
+// touch for the widget. Text is not clipped to its rect, so text widgets claim
+// the full canvas width and a band around their line, and rotated text claims
+// the whole canvas.
+func (r *Renderer) v2PaintBounds(widget Widget) image.Rectangle {
+	canvas := image.Rect(0, 0, r.width, r.height)
+	rect := image.Rect(widget.Rect.X, widget.Rect.Y, widget.Rect.X+widget.Rect.Width, widget.Rect.Y+widget.Rect.Height)
+	drawsText := widget.Type == "text" || widget.Type == "clock" || widget.Type == "value"
+	rotation := ((widget.Rotation % 360) + 360) % 360
+	if rotation != 0 {
+		if drawsText {
+			return canvas
+		}
+		// Same box as drawV2Widget: the unrotated layer, centred on the rect.
+		w, h := widget.Rect.Width, widget.Rect.Height
+		if rotation == 90 || rotation == 270 {
+			w, h = h, w
+		}
+		cx, cy := rect.Min.X+widget.Rect.Width/2, rect.Min.Y+widget.Rect.Height/2
+		return image.Rect(cx-w/2-1, cy-h/2-1, cx+(w+1)/2+1, cy+(h+1)/2+1)
+	}
+	if drawsText {
+		size := max(widget.Style.FontSize, 24)
+		line := image.Rect(0, rect.Min.Y-size, r.width, rect.Min.Y+2*size)
+		return rect.Union(line)
+	}
+	// Lines are drawn with a thickness around points inside the rect.
+	return rect.Inset(-(widget.Style.BorderWidth + 1))
+}
+
+func (r *Renderer) drawV2(img *image.RGBA, data map[string]interface{}, now time.Time) {
+	r.splitV2Widgets()
+	if img.Rect != image.Rect(0, 0, r.width, r.height) || img.Stride != r.width*4 {
+		// Not the logical canvas: draw everything in order.
+		r.v2Base(img)
+		for _, widget := range r.sortedWidgets {
+			if widget.Visible == nil || *widget.Visible {
+				r.drawV2Widget(img, data, now, widget)
+			}
+		}
+		return
+	}
+	mode := 0
+	if r.v2Monochrome {
+		mode = 1
+	}
+	layer := r.v2Layers[mode]
+	if layer == nil {
+		layer = image.NewRGBA(img.Rect)
+		r.v2Base(layer)
+		for _, widget := range r.v2Static {
+			r.drawV2Widget(layer, nil, time.Time{}, widget)
+		}
+		r.v2Layers[mode] = layer
+	}
+	copy(img.Pix, layer.Pix)
+	for _, widget := range r.v2Dynamic {
 		r.drawV2Widget(img, data, now, widget)
 	}
+}
+
+// v2Base prepares the canvas under the widgets: transparent for the overlay,
+// opaque black in low-power mode.
+func (r *Renderer) v2Base(img *image.RGBA) {
+	if r.v2Monochrome {
+		draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+		return
+	}
+	clear(img.Pix)
 }
 
 func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, now time.Time, widget Widget) {
