@@ -35,7 +35,7 @@ func decodePush(t *testing.T, body string) Push {
 
 const samplePush = `{"source":"feeder","ttl_seconds":180,
  "values":{"office_temp":24.1,"agents_text":"1 agent waiting for input","agents_waiting":1,"claude_5h_pct":62,"flag":true},
- "events":[{"id":"agent-123","at":"2026-12-15T20:11:00+03:00","text":"Agent finished","kind":"agent"}],
+ "events":[{"id":"agent-123","at":"2026-12-15T20:11:00+03:00","text":"Agent finished","detail":"Fix the new tab layout","kind":"agent"}],
  "alerts":[{"id":"charge-car","title":"Charge the car","detail":"26% left, 90 km, charger free","kind":"car","priority":10}]}`
 
 func TestPushExposesValuesAlertsAndEvents(t *testing.T) {
@@ -49,8 +49,8 @@ func TestPushExposesValuesAlertsAndEvents(t *testing.T) {
 		"claude_5h_pct": 62.0, "flag": true,
 		"alert_count": 1.0, "alert1_title": "Charge the car", "alert1_detail": "26% left, 90 km, charger free",
 		"alert1_kind": "car", "alert2_title": "", "alert3_kind": "",
-		"event_count": 1.0, "event1_time": "20:11", "event1_text": "Agent finished", "event1_kind": "agent",
-		"event2_time": "", "event8_text": "",
+		"event_count": 1.0, "event1_time": "20:11", "event1_text": "Agent finished", "event1_detail": "Fix the new tab layout", "event1_kind": "agent",
+		"event2_time": "", "event8_text": "", "event8_detail": "",
 	}
 	for key, value := range want {
 		if provider[key] != value {
@@ -316,5 +316,17 @@ func TestOpenReportsCorruptFileAndStartsEmpty(t *testing.T) {
 	}
 	if _, err := Open(path); err != nil {
 		t.Fatalf("file not repaired by the next change: %v", err)
+	}
+}
+
+func TestEventDetailIsLimited(t *testing.T) {
+	s, _ := newTestStore(t)
+	ok := Push{Source: "a", Events: []Event{{ID: "e", Text: "Game started", Detail: strings.Repeat("x", 1024)}}}
+	if err := s.Push(ok); err != nil {
+		t.Fatalf("1024-byte detail rejected: %v", err)
+	}
+	bad := Push{Source: "a", Events: []Event{{ID: "f", Text: "Game started", Detail: strings.Repeat("x", 1025)}}}
+	if err := s.Push(bad); err == nil {
+		t.Fatal("1025-byte detail accepted")
 	}
 }

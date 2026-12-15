@@ -124,6 +124,9 @@ type WidgetStyle struct {
 	ShadowDY    int    `json:"shadow_dy,omitempty"`
 	StrokeColor string `json:"stroke_color,omitempty"`
 	StrokeWidth int    `json:"stroke_width,omitempty"`
+	// Ellipsis cuts text that is wider than the widget's rect and ends it with
+	// an ellipsis, measured in pixels with the widget's font.
+	Ellipsis bool `json:"ellipsis,omitempty"`
 
 	// Charts: place samples by their age across the history window instead of
 	// spreading the samples that exist over the full width.

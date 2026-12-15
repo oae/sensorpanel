@@ -626,6 +626,9 @@ func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, s
 		face = r.fontFace(style)
 	}
 	if face != nil {
+		if style.Ellipsis {
+			value = fitEllipsis(value, rect.Dx(), "\u2026", func(s string) int { return font.MeasureString(face, s).Ceil() })
+		}
 		width := font.MeasureString(face, value).Ceil()
 		switch style.Align {
 		case "center":
@@ -645,6 +648,9 @@ func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, s
 		scale := max(1, style.FontSize/8)
 		if style.FontSize == 0 {
 			scale = 2
+		}
+		if style.Ellipsis {
+			value = fitEllipsis(value, rect.Dx(), "...", func(s string) int { w, _ := bitmapTextSize(s, scale); return w })
 		}
 		width, _ := bitmapTextSize(value, scale)
 		switch style.Align {
@@ -679,6 +685,28 @@ func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, s
 		silhouette(0, 0, r.v2Color(style.StrokeColor, color.RGBA{}, opacity))
 	}
 	paint(0, 0, c)
+}
+
+// fitEllipsis returns value unchanged when measure says it fits in width
+// pixels, otherwise the longest prefix followed by ellipsis that does.
+func fitEllipsis(value string, width int, ellipsis string, measure func(string) int) string {
+	if width <= 0 || measure(value) <= width {
+		return value
+	}
+	runes := []rune(value)
+	low, high := 0, len(runes) // the largest n whose prefix plus ellipsis fits
+	for low < high {
+		mid := (low + high + 1) / 2
+		if measure(strings.TrimRight(string(runes[:mid]), " ")+ellipsis) <= width {
+			low = mid
+		} else {
+			high = mid - 1
+		}
+	}
+	if low == 0 {
+		return ""
+	}
+	return strings.TrimRight(string(runes[:low]), " ") + ellipsis
 }
 
 // fontFace returns the cached face of a style's font asset, or nil when the

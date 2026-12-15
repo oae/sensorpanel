@@ -1274,3 +1274,47 @@ func TestTextBindingsHonourFormatsAroundTheText(t *testing.T) {
 		}
 	}
 }
+
+func TestFitEllipsisCutsToThePixelWidth(t *testing.T) {
+	measure := func(s string) int { return 10 * len([]rune(s)) }
+	cases := []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"short", 100, "short"},
+		{"exactly ten", 110, "exactly ten"},
+		{"a long title here", 100, "a long t…"},
+		{"ab   cdefghij", 60, "ab…"}, // trailing spaces before the ellipsis are dropped
+		{"anything", 5, ""},
+		{"anything", 0, "anything"},
+		{"Ünïcode wörld ünd mehr", 80, "Ünïcode…"},
+	}
+	for _, c := range cases {
+		if got := fitEllipsis(c.in, c.width, "…", measure); got != c.want {
+			t.Errorf("fitEllipsis(%q, %d) = %q, want %q", c.in, c.width, got, c.want)
+		}
+	}
+}
+
+func TestTextEllipsisStaysInsideTheRect(t *testing.T) {
+	r := New(&Theme{Layout: "freeform_v2"}, 120, 60)
+	long := "a very long line of text that cannot fit in seventy pixels"
+	plain := drawTextWith(r, WidgetStyle{FontSize: 16}, long)
+	cut := drawTextWith(r, WidgetStyle{FontSize: 16, Ellipsis: true}, long)
+	maxX := func(img *image.RGBA) int {
+		x := 0
+		for point := range glyphSet(img) {
+			x = max(x, point.X)
+		}
+		return x
+	}
+	if maxX(plain) < 100 {
+		t.Fatal("test text should overflow the rect without ellipsis")
+	}
+	if got := maxX(cut); got >= 100 {
+		t.Fatalf("ellipsis text reaches x=%d, past the rect edge 100", got)
+	}
+	short := drawTextWith(r, WidgetStyle{FontSize: 16, Ellipsis: true}, "Ab1")
+	assertSamePixels(t, "short text is untouched", drawTextWith(r, WidgetStyle{FontSize: 16}, "Ab1").Pix, short.Pix, 120, 60)
+}

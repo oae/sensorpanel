@@ -44,11 +44,13 @@ var sourceName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 // Event is one entry of the merged event log.
 type Event struct {
-	ID     string    `json:"id"`
-	At     time.Time `json:"at"`
-	Text   string    `json:"text"`
-	Kind   string    `json:"kind,omitempty"`
-	Source string    `json:"source,omitempty"`
+	ID   string    `json:"id"`
+	At   time.Time `json:"at"`
+	Text string    `json:"text"`
+	// Detail is an optional second line: the subject the Text label is about.
+	Detail string `json:"detail,omitempty"`
+	Kind   string `json:"kind,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 // Alert is something that needs attention. A source's alerts are replaced by
@@ -201,8 +203,8 @@ func (s *Store) Push(push Push) error {
 		if event.ID == "" || len(event.ID) > 128 {
 			return fmt.Errorf("events[%d]: id is required (at most 128 characters)", i)
 		}
-		if len(event.Text) > maxStringBytes || len(event.Kind) > 64 {
-			return fmt.Errorf("events[%d]: text or kind is too long", i)
+		if len(event.Text) > maxStringBytes || len(event.Detail) > maxStringBytes || len(event.Kind) > 64 {
+			return fmt.Errorf("events[%d]: text, detail or kind is too long", i)
 		}
 		if event.At.IsZero() {
 			event.At = now
@@ -336,7 +338,7 @@ func (s *Store) refreshLocked(now time.Time) {
 	}
 	s.pruneEventsLocked(now)
 	values, alerts := s.mergedLocked(now)
-	provider := make(map[string]interface{}, len(values)+MaxProviderAlerts*3+MaxProviderEvents*3+2)
+	provider := make(map[string]interface{}, len(values)+MaxProviderAlerts*3+MaxProviderEvents*4+2)
 	for key, value := range values {
 		provider[key] = value
 	}
@@ -362,6 +364,7 @@ func (s *Store) refreshLocked(now time.Time) {
 		}
 		provider[prefix+"time"] = label
 		provider[prefix+"text"] = event.Text
+		provider[prefix+"detail"] = event.Detail
 		provider[prefix+"kind"] = event.Kind
 	}
 

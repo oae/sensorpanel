@@ -219,7 +219,7 @@ DELETE /api/v1/external?source=ID  remove a source's values, alerts and events
   "source": "home",
   "ttl_seconds": 180,
   "values": { "temp": 21.5, "mode": "away", "door_open": true, "gone": null },
-  "events": [{ "id": "e1", "at": "2026-01-02T15:04:05Z", "text": "Door opened", "kind": "info" }],
+  "events": [{ "id": "e1", "at": "2026-01-02T15:04:05Z", "text": "Door opened", "detail": "Back door, kitchen side", "kind": "info" }],
   "alerts": [{ "id": "a1", "title": "Leak", "detail": "Kitchen", "kind": "warning", "priority": 5 }]
 }
 ```
@@ -229,7 +229,9 @@ DELETE /api/v1/external?source=ID  remove a source's values, alerts and events
 - `values` replaces that source's earlier values (numbers, strings, booleans;
   `null` drops a key). A push without `values` keeps them. Across sources the
   latest push wins on a key.
-- `events` are merged by `id`, newest first, kept 24 h, at most 200.
+- `events` are merged by `id`, newest first, kept 24 h, at most 200. `text` is
+  a short label and the optional `detail` (up to 1024 bytes) the subject; themes
+  read them as `event1_text` and `event1_detail`.
 - `alerts` replaces that source's alerts when present (even `[]`); omit it to
   keep them. They sort by `priority`, then newest.
 - State is stored in `$XDG_STATE_HOME/sensorpanel/external.json` (mode 0600).
