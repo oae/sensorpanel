@@ -49,7 +49,7 @@ Events are merged by id across sources and kept for 24 hours. The alerts a
 source sends replace its previous ones.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		var input io.Reader = cmd.InOrStdin()
+		input := cmd.InOrStdin()
 		if len(args) == 1 && args[0] != "-" {
 			file, err := os.Open(args[0])
 			if err != nil {
