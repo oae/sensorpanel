@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -275,8 +276,8 @@ func TestStatePersistsAcrossRestart(t *testing.T) {
 	if err := first.Push(decodePush(t, samplePush)); err != nil {
 		t.Fatal(err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("state file: %v %v", err, info)
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("state file: %v %v", err, info) // Windows has no Unix permission bits
 	}
 
 	second, err := OpenWithClock(path, func() time.Time { return start.Add(60 * time.Second) })

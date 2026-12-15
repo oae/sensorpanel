@@ -8,9 +8,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
+	apppaths "github.com/oae/sensorpanel/pkg/paths"
 	"golang.org/x/image/font/gofont/gobold"
 )
 
@@ -568,8 +570,8 @@ func TestHistorySaveAndLoadRoundTrip(t *testing.T) {
 	if saved, err := first.SaveHistory(path, now); err != nil || saved {
 		t.Fatalf("second save without new data = %v, %v", saved, err)
 	}
-	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("history file: %v %v", info, err)
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("history file: %v %v", info, err) // Windows has no Unix permission bits
 	}
 
 	second := New(chartTheme(3600, true), 120, 100)
@@ -1131,7 +1133,12 @@ func TestPortraitBackgroundLoopIsRotatedForTheWireUnderTheOverlay(t *testing.T) 
 				t.Fatalf("bake set = %v", baked)
 			}
 			// The cache keeps the rotated JPEGs: a second renderer reuses them.
-			entries, err := filepath.Glob(filepath.Join(os.Getenv("XDG_CACHE_HOME"), "sensorpanel", "native-background", "*", "*.jpg"))
+			// Ask the paths package: XDG_CACHE_HOME is only honoured on Linux.
+			cacheRoot, err := apppaths.CacheDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := filepath.Glob(filepath.Join(cacheRoot, "native-background", "*", "*.jpg"))
 			if err != nil || len(entries) == 0 {
 				t.Fatalf("no rotated frames cached: %v %v", entries, err)
 			}
@@ -1471,7 +1478,7 @@ func TestAutoMaxChartFillsTheHeightAndDrawsItsLabel(t *testing.T) {
 	for i := range flat.Widgets {
 		flat.Widgets[i].Style.AutoMax = false
 	}
-	if fixed := topInk(flat); !(scaled >= 0 && scaled < 57 && fixed > 85) {
+	if fixed := topInk(flat); scaled < 0 || scaled >= 57 || fixed <= 85 {
 		t.Errorf("a 10%% load should reach the top of an auto-scaled chart (%d) and stay at the bottom of a fixed one (%d)", scaled, fixed)
 	}
 	r := New(autoScaleTheme(10, ""), 120, 100)

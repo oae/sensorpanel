@@ -51,6 +51,7 @@ func loopBenchDir(tb testing.TB) string {
 	dir := filepath.Join(os.TempDir(), "sensorpanel-bench-loop-v1")
 	last := filepath.Join(dir, "loop", fmt.Sprintf("frame_%04d.jpg", loopFrames))
 	if _, err := os.Stat(last); err == nil {
+		writeLoopSprite(tb, dir)
 		return dir
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "loop"), 0o755); err != nil {
@@ -78,6 +79,7 @@ func loopBenchDir(tb testing.TB) string {
 		}
 		_ = file.Close()
 	}
+	writeLoopSprite(tb, dir)
 	return dir
 }
 
@@ -176,6 +178,28 @@ func newLoopRenderer(tb testing.TB, theme *Theme, dir string) *Renderer {
 	return r
 }
 
+// writeLoopSprite writes the sprite the synthetic theme draws, so every test
+// that uses the loop directory finds it, not only the benchmarks.
+func writeLoopSprite(tb testing.TB, dir string) {
+	tb.Helper()
+	path := filepath.Join(dir, "sprite.png")
+	if _, err := os.Stat(path); err == nil {
+		return
+	}
+	sprite := image.NewRGBA(image.Rect(0, 0, 420, 100))
+	fillRect(sprite, sprite.Rect, color.RGBA{20, 28, 60, 215})
+	file, err := os.Create(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if err := encodePNG(file, sprite); err != nil {
+		tb.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		tb.Fatal(err)
+	}
+}
+
 func loopBenchRenderers(tb testing.TB) map[string]*Renderer {
 	dir := loopBenchDir(tb)
 	if custom := os.Getenv("SENSORPANEL_BENCH_THEME"); custom != "" {
@@ -184,13 +208,6 @@ func loopBenchRenderers(tb testing.TB) map[string]*Renderer {
 			tb.Fatal(err)
 		}
 		return map[string]*Renderer{"custom": newLoopRenderer(tb, theme, custom)}
-	}
-	// The sprite the synthetic theme draws.
-	sprite := image.NewRGBA(image.Rect(0, 0, 420, 100))
-	fillRect(sprite, sprite.Rect, color.RGBA{20, 28, 60, 215})
-	if file, err := os.Create(filepath.Join(dir, "sprite.png")); err == nil {
-		_ = encodePNG(file, sprite)
-		_ = file.Close()
 	}
 	return map[string]*Renderer{
 		"v2": newLoopRenderer(tb, loopThemeV2(), dir),
