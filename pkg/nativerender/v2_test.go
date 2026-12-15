@@ -192,3 +192,30 @@ func assertSamePixels(t *testing.T, label string, first, second []byte, width, h
 			label, different, len(first), minX, minY, maxX, maxY, ranges)
 	}
 }
+
+func TestSensorReadingsListsEveryBinding(t *testing.T) {
+	theme := &Theme{
+		SchemaVersion: 2, Layout: "freeform_v2", Width: 100, Height: 100,
+		Groups: map[string]Group{"alerts": {VisibleIf: &Binding{Provider: "external", Field: "alert_count"}}},
+		Widgets: []Widget{
+			{ID: "a", Type: "value", Binding: &Binding{Provider: "nvidia_gpu", Field: "load", Fallbacks: []Binding{{Provider: "amd_gpu", Field: "load"}}}},
+			{ID: "b", Type: "text", Text: "{x}", Bindings: map[string]Binding{"x": {Provider: "memory", Field: "used"}}},
+			{ID: "c", Type: "bar", Binding: &Binding{Provider: "cpu", Field: "load"}, MarkerBinding: &Binding{Provider: "cpu", Field: "temperature"},
+				VisibleIf: &Binding{Provider: "disk", Field: "percent"}},
+		},
+		Idle: &IdleLayout{Widgets: []Widget{{ID: "d", Type: "value", Binding: &Binding{Provider: "network", Field: "rx_rate"}}}},
+	}
+	readings := New(theme, 100, 100).SensorReadings()
+	for _, want := range []string{"nvidia_gpu", "nvidia_gpu.load", "amd_gpu.load", "memory.used", "cpu.load", "cpu.temperature",
+		"disk.percent", "network.rx_rate", "external.alert_count"} {
+		if !readings[want] {
+			t.Errorf("%s is missing from %v", want, readings)
+		}
+	}
+	if readings["motherboard"] || readings["nvidia_gpu.fan_speed"] {
+		t.Errorf("unused readings listed: %v", readings)
+	}
+	if New(loopThemeV1(), 100, 100).SensorReadings() != nil {
+		t.Error("a fixed layout must report that everything is shown")
+	}
+}

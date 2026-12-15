@@ -280,6 +280,7 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	}
 
 	collector := sensors.NewCollector(&sensors.Config{})
+	collector.SetDemand(render.SensorReadings())
 	collector.CollectAll()
 	// Idle layouts bind to the activity provider, so benchmark them as the
 	// run loop would show them.

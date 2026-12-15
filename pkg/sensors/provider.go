@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -79,6 +80,31 @@ type OptionProvider interface {
 type CollectorState struct {
 	mu   sync.Mutex
 	data map[string]interface{}
+
+	// demand is what the display reads (see Collector.SetDemand); nil means
+	// everything. watchedUntil is the Unix time in nanoseconds until which a
+	// client that sees every reading is taken to be looking.
+	demand       atomic.Pointer[map[string]bool]
+	watchedUntil atomic.Int64
+}
+
+// Wanted reports whether a reading (a provider's field, or the provider as a
+// whole when field is empty) is in use: bound by the display, or possibly
+// looked at through the management API. A provider may refresh a reading that
+// is not wanted less often when reading it is expensive; it must still report
+// the reading.
+func (s *CollectorState) Wanted(provider, field string) bool {
+	if s == nil {
+		return true
+	}
+	demand := s.demand.Load()
+	if demand == nil || time.Now().UnixNano() < s.watchedUntil.Load() {
+		return true
+	}
+	if field == "" {
+		return (*demand)[provider]
+	}
+	return (*demand)[provider+"."+field]
 }
 
 // NewCollectorState creates a new collector state.
@@ -312,10 +338,33 @@ func (c *Collector) CollectScheduled(now time.Time, idle bool) (map[string]inter
 	return c.collectLocked(now, idle, false)
 }
 
+// SetDemand tells the collector which readings the display uses: provider ids
+// ("cpu") and provider fields ("cpu.load"). Providers that are not named are
+// collected at the idle cadence, and expensive fields that are not named may
+// be refreshed less often, as long as nobody asks for a Snapshot. nil, the
+// default, means that everything is in use.
+func (c *Collector) SetDemand(readings map[string]bool) {
+	if readings == nil {
+		c.state.demand.Store(nil)
+		return
+	}
+	copied := make(map[string]bool, len(readings))
+	for key, used := range readings {
+		copied[key] = used
+	}
+	c.state.demand.Store(&copied)
+}
+
+// unusedWatch is how long after a Snapshot every reading is kept as fresh as
+// if the display used it.
+const unusedWatch = time.Minute
+
 // Snapshot returns a detached copy of the latest complete sensor snapshot
 // without triggering provider I/O. It is intended for previews and management
 // clients that must not alter the renderer's collection cadence.
 func (c *Collector) Snapshot() map[string]interface{} {
+	// Whoever takes snapshots sees every reading: keep them all fresh.
+	c.state.watchedUntil.Store(time.Now().Add(unusedWatch).UnixNano())
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	encoded, err := json.Marshal(c.snapshot)
@@ -339,7 +388,7 @@ func (c *Collector) collectLocked(now time.Time, idle, force bool) (map[string]i
 	c.refreshProvidersLocked(now)
 	collected := false
 	for _, available := range c.available {
-		if !force && now.Sub(c.lastCollected[available.id]) < providerInterval(available.id, idle) {
+		if !force && now.Sub(c.lastCollected[available.id]) < providerInterval(available.id, idle || !c.state.Wanted(available.id, "")) {
 			continue
 		}
 		data := available.provider.Collect(c.state)

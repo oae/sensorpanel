@@ -1544,6 +1544,29 @@ func (r *Renderer) buildSignatureTerms() []signatureTerm {
 	return terms
 }
 
+// SensorReadings returns the readings the theme can show, as provider ids
+// ("cpu") and provider fields ("cpu.load"): every binding of the dashboard
+// and the idle layout, with their fallbacks. It returns nil for layouts that
+// read fixed fields, for which every reading has to be taken as shown.
+func (r *Renderer) SensorReadings() map[string]bool {
+	if r.theme.Layout != "freeform_v2" {
+		return nil
+	}
+	readings := map[string]bool{}
+	var add func(binding Binding)
+	add = func(binding Binding) {
+		readings[binding.Provider] = true
+		readings[binding.Provider+"."+binding.Field] = true
+		for _, fallback := range binding.Fallbacks {
+			add(fallback)
+		}
+	}
+	for _, term := range r.buildSignatureTerms() {
+		add(term.binding)
+	}
+	return readings
+}
+
 func (r *Renderer) viewSignatureV2(data map[string]interface{}, now time.Time) string {
 	if r.signatureTerms == nil {
 		r.signatureTerms = r.buildSignatureTerms()

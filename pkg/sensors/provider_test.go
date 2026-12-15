@@ -464,3 +464,59 @@ func TestIsSensorEnabled(t *testing.T) {
 		})
 	}
 }
+
+// A provider the display does not use is collected at the idle cadence until
+// somebody takes a snapshot, which may show any reading.
+func TestCollectorDemand(t *testing.T) {
+	reg := NewRegistry()
+	cpu := &mockProvider{meta: SensorMeta{ID: "cpu"}, available: true, data: map[string]interface{}{"load": float64(42)}}
+	board := &mockProvider{meta: SensorMeta{ID: "motherboard"}, available: true, data: map[string]interface{}{"cpu_fan": float64(900)}}
+	gpu := &mockProvider{meta: SensorMeta{ID: "amd_gpu"}, available: true, data: map[string]interface{}{"load": float64(3)}}
+	reg.Register(cpu)
+	reg.Register(board)
+	reg.Register(gpu)
+	collector := &Collector{
+		registry: reg, state: NewCollectorState(), config: &Config{},
+		lastCollected: make(map[string]time.Time), snapshot: make(map[string]interface{}),
+		discoveryInterval: time.Hour,
+	}
+	state := collector.state
+	if !state.Wanted("cpu", "") || !state.Wanted("nvidia_gpu", "fan_speed") {
+		t.Fatal("without a demand every reading is wanted")
+	}
+	collector.SetDemand(map[string]bool{"cpu": true, "cpu.load": true})
+	if !state.Wanted("cpu", "") || !state.Wanted("cpu", "load") || state.Wanted("cpu", "temperature") ||
+		state.Wanted("motherboard", "") || state.Wanted("nvidia_gpu", "fan_speed") {
+		t.Fatal("demand not applied")
+	}
+
+	start := time.Unix(1000, 0)
+	collector.CollectScheduled(start, false)
+	for second := 1; second <= 29; second++ {
+		collector.CollectScheduled(start.Add(time.Duration(second)*time.Second), false)
+	}
+	// 30 collections: cpu every second, the others at the idle cadence.
+	if cpu.collectCalls != 30 || gpu.collectCalls != 6 || board.collectCalls != 1 {
+		t.Fatalf("collect calls = cpu:%d amd_gpu:%d motherboard:%d, want 30/6/1", cpu.collectCalls, gpu.collectCalls, board.collectCalls)
+	}
+
+	// A snapshot is someone looking at everything.
+	collector.Snapshot()
+	if !state.Wanted("motherboard", "") || !state.Wanted("nvidia_gpu", "fan_speed") {
+		t.Fatal("readings are not wanted after a snapshot")
+	}
+	for second := 30; second <= 39; second++ {
+		collector.CollectScheduled(start.Add(time.Duration(second)*time.Second), false)
+	}
+	if cpu.collectCalls != 40 || gpu.collectCalls != 16 || board.collectCalls != 3 {
+		t.Fatalf("watched collect calls = cpu:%d amd_gpu:%d motherboard:%d, want 40/16/3", cpu.collectCalls, gpu.collectCalls, board.collectCalls)
+	}
+	state.watchedUntil.Store(0)
+	if state.Wanted("motherboard", "") {
+		t.Fatal("the watch does not end")
+	}
+	collector.SetDemand(nil)
+	if !state.Wanted("motherboard", "") {
+		t.Fatal("clearing the demand does not restore the default")
+	}
+}

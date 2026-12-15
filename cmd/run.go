@@ -736,6 +736,9 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 		runtimeState.Close()
 	}()
 	render := runtimeState.renderer
+	// Readings the theme does not show are collected less often.
+	collector.SetDemand(render.SensorReadings())
+	defer collector.SetDemand(nil)
 	externalStore := openExternalStore()
 	var activityState atomic.Value
 	activityState.Store(activityInfo{})
@@ -868,6 +871,7 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 				old := runtimeState
 				runtimeState = reloaded
 				render = reloaded.renderer
+				collector.SetDemand(render.SensorReadings())
 				activeFPS, idleFPS, idleTimeout = reloaded.activeFPS, reloaded.idleFPS, reloaded.idleTimeout
 				state = &themeFrameState{forceDisplay: true, external: externalStore, provideActivity: true}
 				nextFrame = time.Now()
@@ -909,6 +913,7 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 					old := runtimeState
 					runtimeState = reloaded
 					render = reloaded.renderer
+					collector.SetDemand(render.SensorReadings())
 					activeFPS, idleFPS, idleTimeout = reloaded.activeFPS, reloaded.idleFPS, reloaded.idleTimeout
 					state = &themeFrameState{forceDisplay: true, external: externalStore, provideActivity: true}
 					t = targetTheme

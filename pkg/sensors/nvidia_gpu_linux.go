@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func init() {
@@ -16,7 +17,17 @@ func init() {
 // NvidiaGPUProvider provides NVIDIA GPU sensor data on Linux.
 type NvidiaGPUProvider struct {
 	nvidiaSMIPath string
+
+	// The last fan speed read through NVML, reported again while the fan is
+	// not read (see Collect).
+	fanSpeed interface{}
+	fanAt    time.Time
 }
+
+// nvidiaUnusedFanInterval is how often the fan speed is read while nothing
+// shows it. Reading it costs about 2 ms of CPU, five times the rest of the
+// query together.
+const nvidiaUnusedFanInterval = 30 * time.Second
 
 // Meta returns the sensor metadata.
 func (p *NvidiaGPUProvider) Meta() SensorMeta {
@@ -67,7 +78,14 @@ func (p *NvidiaGPUProvider) Options() []OptionDef {
 
 // Collect gathers NVIDIA GPU sensor data.
 func (p *NvidiaGPUProvider) Collect(state *CollectorState) map[string]interface{} {
-	if result, err := queryNVML(); err == nil && len(result) > 0 {
+	now := time.Now()
+	withFan := state.Wanted("nvidia_gpu", "fan_speed") || now.Sub(p.fanAt) >= nvidiaUnusedFanInterval
+	if result, err := queryNVML(withFan); err == nil && len(result) > 0 {
+		if withFan {
+			p.fanSpeed, p.fanAt = result["fan_speed"], now
+		} else if p.fanSpeed != nil {
+			result["fan_speed"] = p.fanSpeed
+		}
 		return result
 	}
 	smiPath := p.findNvidiaSMI()

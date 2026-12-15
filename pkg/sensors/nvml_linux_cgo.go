@@ -47,6 +47,7 @@ static struct {
   int attempted;
   int ready;
   void *library;
+  sp_nvml_device device;
   sp_handle_fn handle;
   sp_name_fn name;
   sp_temp_fn temperature;
@@ -76,15 +77,25 @@ static int sp_nvml_load(void) {
   return 1;
 }
 
-static int sp_nvml_query(sp_nvml_result *result) {
+// sp_nvml_query reads the first GPU. The fan speed, by far the most expensive
+// reading (about 2 ms of CPU, five times the rest together), is read only
+// with_fan.
+static int sp_nvml_query(sp_nvml_result *result, int with_fan) {
   memset(result, 0, sizeof(*result));
   if (!sp_nvml_load()) return -1;
-  sp_nvml_device device = NULL;
-  if (sp_nvml.handle(0, &device) != 0 || !device) return -1;
+  // The handle stays valid while the library is loaded; it is looked up again
+  // after a failed reading (a GPU that fell off the bus and came back).
+  if (!sp_nvml.device && (sp_nvml.handle(0, &sp_nvml.device) != 0 || !sp_nvml.device)) {
+    sp_nvml.device = NULL;
+    return -1;
+  }
+  sp_nvml_device device = sp_nvml.device;
   if (sp_nvml.name && sp_nvml.name(device, result->name, sizeof(result->name)) == 0)
     result->mask |= 1u << 0;
   if (sp_nvml.temperature && sp_nvml.temperature(device, 0, &result->temperature) == 0)
     result->mask |= 1u << 1;
+  else if (sp_nvml.temperature)
+    sp_nvml.device = NULL;
   sp_nvml_utilization utilization;
   if (sp_nvml.utilization && sp_nvml.utilization(device, &utilization) == 0) {
     result->load = utilization.gpu;
@@ -98,7 +109,7 @@ static int sp_nvml_query(sp_nvml_result *result) {
   }
   if (sp_nvml.power && sp_nvml.power(device, &result->power_mw) == 0)
     result->mask |= 1u << 4;
-  if (sp_nvml.fan && sp_nvml.fan(device, &result->fan) == 0)
+  if (with_fan && sp_nvml.fan && sp_nvml.fan(device, &result->fan) == 0)
     result->mask |= 1u << 5;
   if (sp_nvml.clock && sp_nvml.clock(device, 0, &result->graphics_clock) == 0)
     result->mask |= 1u << 6;
@@ -118,9 +129,14 @@ func nvmlAvailable() bool {
 	return C.sp_nvml_load() != 0
 }
 
-func queryNVML() (map[string]interface{}, error) {
+// queryNVML reads the first GPU. Without withFan the fan speed is left out.
+func queryNVML(withFan bool) (map[string]interface{}, error) {
 	var result C.sp_nvml_result
-	if C.sp_nvml_query(&result) != 0 {
+	fan := C.int(0)
+	if withFan {
+		fan = 1
+	}
+	if C.sp_nvml_query(&result, fan) != 0 {
 		return nil, fmt.Errorf("NVML query failed")
 	}
 	mask := uint32(result.mask)
