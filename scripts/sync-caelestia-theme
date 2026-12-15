@@ -77,6 +77,16 @@ fi
 install -m 0644 "$generated_wallpaper" "$target_theme/assets/wallpaper.jpg"
 install -m 0644 "$generated_theme" "$target_theme/native.theme.draft.json"
 
+# Another theme is on the panel: keep Caelestia up to date for later without
+# switching the panel back to it.
+active_theme="$(curl --connect-timeout 1 --max-time 2 --fail --silent \
+    "$api_base/themes" 2>/dev/null | jq -r '.active // empty' 2>/dev/null || true)"
+if [[ -n "$active_theme" && "$active_theme" != "caelestia" ]]; then
+    install -m 0644 "$generated_theme" "$target_theme/native.theme.json"
+    printf 'Caelestia theme updated; the panel shows %s, so it was not reloaded.\n' "$active_theme"
+    exit 0
+fi
+
 session_json="$(curl --connect-timeout 1 --max-time 2 --fail --silent --show-error \
     "$api_base/session" 2>/dev/null || true)"
 session_token="$(jq -r '.token // empty' <<<"$session_json")"
