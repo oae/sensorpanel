@@ -124,6 +124,18 @@
               description = "Theme renderer mode";
             };
             
+            orientation = lib.mkOption {
+              type = lib.types.nullOr (lib.types.enum [ 0 90 180 270 ]);
+              default = null;
+              description = "Display orientation in degrees (null uses the saved configuration, default 0)";
+            };
+
+            extraArgs = lib.mkOption {
+              type = lib.types.listOf lib.types.str;
+              default = [];
+              description = "Extra command-line arguments appended to `sensorpanel run`";
+            };
+            
             diskMounts = lib.mkOption {
               type = lib.types.listOf lib.types.str;
               default = [ "/" ];
@@ -174,7 +186,9 @@
                 Type = "simple";
                 User = cfg.user;
                 Group = cfg.group;
-                ExecStart = "${cfg.package}/bin/sensorpanel run --interval ${toString cfg.interval} --brightness ${toString cfg.brightness} --renderer ${cfg.renderer}";
+                ExecStart = "${cfg.package}/bin/sensorpanel run --interval ${toString cfg.interval} --brightness ${toString cfg.brightness} --renderer ${cfg.renderer}"
+                  + lib.optionalString (cfg.orientation != null) " --orientation ${toString cfg.orientation}"
+                  + lib.concatMapStrings (arg: " " + lib.escapeShellArg arg) cfg.extraArgs;
                 Restart = "on-failure";
                 RestartSec = "5s";
                 
