@@ -3,6 +3,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image/png"
 	"os"
@@ -272,7 +273,9 @@ To check a theme without a running dashboard, feed it data:
   --idle                draw the idle screen (the theme's "idle" layout, or the
                         monochrome low-power dashboard)
   --time RFC3339        the clock of the frame, e.g. 2026-12-15T20:30:00+03:00
-  --demo-history        fill chart history with a made-up curve`,
+  --demo-history        fill chart history with a made-up curve
+  --live                show what the running dashboard shows: its saved chart
+                        history and the external data pushed to it`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		themeName := ""
@@ -325,6 +328,13 @@ To check a theme without a running dashboard, feed it data:
 			collector.CollectAll()
 			time.Sleep(100 * time.Millisecond)
 			live = collector.CollectAll()
+		}
+		if options.Live && !options.DemoHistory {
+			if path := historyPath(t.Name); path != "" {
+				if err := render.LoadHistory(path, options.At); err != nil && !errors.Is(err, os.ErrNotExist) {
+					fmt.Printf("Warning: could not read saved chart history: %v\n", err)
+				}
+			}
 		}
 		data, err := snapshotData(live, options)
 		if err != nil {
@@ -672,6 +682,7 @@ func init() {
 	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotOptions.DataFn, "data", "", "JSON provider data to use instead of the live sensors")
 	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotTime, "time", "", "Clock of the frame as RFC 3339 (default: now)")
 	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.DemoHistory, "demo-history", false, "Fill chart history with a made-up curve")
+	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.Live, "live", false, "Use the running dashboard's saved chart history and external data")
 
 	themeBrowserCmd.AddCommand(themeBrowserInstallCmd)
 	themeBrowserCmd.AddCommand(themeBrowserStatusCmd)

@@ -258,6 +258,9 @@ sensorpanel theme snapshot-native caelestia -o caelestia.png
 
 Use `--idle` for the idle layout, `--external push.json` and `--data data.json`
 to inject data, `--time` to fix the clock, and `--demo-history` to fill charts.
+`--live` shows what the running dashboard shows: its saved chart history and the
+external data pushed to it (read from a copy, so the dashboard's files are not
+touched).
 
 ## Using the SDK
 

@@ -2,13 +2,16 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/oae/sensorpanel/pkg/external"
 	"github.com/oae/sensorpanel/pkg/nativerender"
+	"github.com/oae/sensorpanel/pkg/paths"
 )
 
 // nativeSnapshotOptions say how 'theme snapshot-native' fills the theme.
@@ -18,6 +21,7 @@ type nativeSnapshotOptions struct {
 	DataFn      string    // JSON of providers to use instead of the live sensors
 	At          time.Time // the clock of the frame
 	DemoHistory bool      // fill chart history with a made-up curve
+	Live        bool      // show what the running dashboard shows: its saved chart history and external data
 }
 
 // snapshotData returns the provider map a snapshot renders: the sensors given,
@@ -40,6 +44,13 @@ func snapshotData(sensors map[string]interface{}, options nativeSnapshotOptions)
 		data = fromFile
 	}
 	store := external.New()
+	if options.Live {
+		saved, err := readSavedExternal(options.At)
+		if err != nil {
+			return nil, err
+		}
+		store = saved
+	}
 	store.SetClock(func() time.Time { return options.At })
 	if options.ExternalFn != "" {
 		raw, err := os.ReadFile(options.ExternalFn)
@@ -69,6 +80,32 @@ func snapshotData(sensors map[string]interface{}, options nativeSnapshotOptions)
 	}
 	data["activity"] = activity
 	return data, nil
+}
+
+// readSavedExternal loads the data the running dashboard keeps in the state
+// directory. It reads a copy, so the dashboard's own file is never written.
+func readSavedExternal(now time.Time) (*external.Store, error) {
+	dir, err := paths.StateDir()
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "external.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return external.New(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	temp, err := os.MkdirTemp("", "sensorpanel-snapshot-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(temp)
+	copyPath := filepath.Join(temp, "external.json")
+	if err := os.WriteFile(copyPath, raw, 0o600); err != nil {
+		return nil, err
+	}
+	return external.OpenWithClock(copyPath, func() time.Time { return now })
 }
 
 func copyWith(source map[string]interface{}, key string, value interface{}) map[string]interface{} {
