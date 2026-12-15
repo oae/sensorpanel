@@ -19,14 +19,19 @@ type DisplayMetrics struct {
 }
 
 const (
-	lyHandshakeReadSize  = 512
-	lyHandshakeTimeout   = time.Second
-	lyWriteTimeout       = 5 * time.Second
-	lyReadTimeout        = time.Second
-	lyChunkSize          = 512
-	lyChunkHeaderSize    = 16
-	lyChunkDataSize      = lyChunkSize - lyChunkHeaderSize
-	lyUSBWriteSize       = 4096
+	lyHandshakeReadSize = 512
+	lyHandshakeTimeout  = time.Second
+	lyWriteTimeout      = 5 * time.Second
+	lyReadTimeout       = time.Second
+	lyChunkSize         = 512
+	lyChunkHeaderSize   = 16
+	lyChunkDataSize     = lyChunkSize - lyChunkHeaderSize
+	// A frame goes out in one bulk transfer. The panel sees the same stream of
+	// full 512-byte packets however the host cuts it up, and takes it at its
+	// own pace (about 20 ms a frame), but every transfer costs a round trip
+	// through libusb: 4096-byte writes made about forty of them per frame,
+	// roughly 2% of a core at 24 fps.
+	lyUSBWriteSize       = 1 << 20
 	lyChunkCommand       = 1
 	lyPadChunkMultiple   = 4
 	lyHandshakePayloadSz = 2048
