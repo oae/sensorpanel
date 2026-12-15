@@ -43,6 +43,9 @@ type Theme struct {
 	// Idle replaces the monochrome low-power dashboard with a full-colour
 	// layout while the panel is idle.
 	Idle *IdleLayout `json:"idle,omitempty"`
+	// Variants offers alternative art the user can choose between; see
+	// Theme.ApplyVariant.
+	Variants *Variants `json:"variants,omitempty"`
 }
 
 // Group shows its widgets while VisibleIf is truthy. A binding is truthy when
@@ -329,6 +332,9 @@ func (t *Theme) Validate() error {
 	}
 	if t.BlendMode != "" && t.BlendMode != "legacy" && t.BlendMode != "accurate" {
 		return fmt.Errorf("blend_mode must be %q or %q", "legacy", "accurate")
+	}
+	if err := t.validateVariants(); err != nil {
+		return fmt.Errorf("variants: %w", err)
 	}
 	if t.SchemaVersion < 2 {
 		return nil

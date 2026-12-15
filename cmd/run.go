@@ -596,6 +596,12 @@ func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error
 	if err := nativeTheme.Validate(); err != nil {
 		return nil, fmt.Errorf("validate native theme '%s': %w", t.Name, err)
 	}
+	if nativeTheme.Variants != nil {
+		choice, _ := config.GetThemeVariant(t.Name)
+		if _, err := nativeTheme.ApplyVariant(choice); err != nil {
+			return nil, fmt.Errorf("native theme '%s': %w", t.Name, err)
+		}
+	}
 	logicalWidth, logicalHeight := dev.RenderWidth(), dev.RenderHeight()
 	themeWidth, themeHeight := nativeTheme.Width, nativeTheme.Height
 	if nativeTheme.Canvas != nil {
@@ -887,7 +893,8 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 			oldOrientation := dev.Orientation
 			oldSensorInterval := themeSensorInterval
 			targetTheme := t
-			needsReload := request.config.Orientation != dev.Orientation
+			needsReload := request.config.Orientation != dev.Orientation ||
+				request.config.ThemeVariants[t.Name] != cfg.ThemeVariants[t.Name]
 			if request.config.UpdateInterval > 0 {
 				nextInterval := time.Duration(max(0.5, request.config.UpdateInterval) * float64(time.Second))
 				if nextInterval != themeSensorInterval {

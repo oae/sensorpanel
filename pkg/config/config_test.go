@@ -527,3 +527,33 @@ func TestIsKnownDisplay(t *testing.T) {
 		t.Error("isKnownDisplay(0x9999, 0x9999) = true, want false for unknown device")
 	}
 }
+
+func TestThemeVariantChoiceIsPerTheme(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	if got, err := GetThemeVariant("night-flight"); err != nil || got != "" {
+		t.Fatalf("fresh config: %q, %v", got, err)
+	}
+	if err := SetThemeVariant("night-flight", "wanderer"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetThemeVariant("other", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := GetThemeVariant("night-flight"); got != "wanderer" {
+		t.Errorf("night-flight = %q", got)
+	}
+	if got, _ := GetThemeVariant("other"); got != "b" {
+		t.Errorf("other = %q", got)
+	}
+	if err := SetThemeVariant("night-flight", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := GetThemeVariant("night-flight"); got != "" {
+		t.Errorf("a cleared choice came back as %q", got)
+	}
+	cfg, _ := Load()
+	if len(cfg.ThemeVariants) != 1 {
+		t.Errorf("ThemeVariants = %v", cfg.ThemeVariants)
+	}
+}

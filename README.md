@@ -291,6 +291,7 @@ sensorpanel theme preview [name]    # Open a web theme's dist/ in the browser (m
 sensorpanel theme snapshot-native [name] -o out.png  # Render a native theme to PNG with live sensor data
 sensorpanel theme snapshot-native [name] -o out.png --idle --external push.json --data data.json --time 2026-01-02T15:04:05Z --demo-history
                                     # Idle layout, pushed data, canned sensor values, fixed clock, synthetic history
+sensorpanel theme variant [theme] [name]  # List a theme's art variants, or choose one
 sensorpanel theme delete <name>     # Remove theme
 sensorpanel theme path              # Show themes directory
 sensorpanel theme sdk update [name] # Update SDK in existing theme
@@ -299,6 +300,12 @@ sensorpanel theme browser status    # Check browser availability
 sensorpanel theme browser remove    # Remove cached browser
 sensorpanel ui                      # Open the running native Management Studio
 ```
+
+Night Flight (`themes/night-flight`) has two characters: **Aviator**, the
+default, and **Wanderer**. Switch with `sensorpanel theme variant night-flight wanderer`
+(`... aviator` to go back); a running dashboard changes at once, and the choice
+is remembered per theme. See [Variants](docs/creating-themes.md#variants) for
+how a theme declares them.
 
 #### Bundled themes
 

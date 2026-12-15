@@ -235,7 +235,7 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	if !t.HasNative {
 		return fmt.Errorf("theme %q has no native.theme.json", themeName)
 	}
-	nativeTheme, err := nativerender.Load(t.NativePath())
+	nativeTheme, err := loadNativeDefinition(t, "")
 	if err != nil {
 		return err
 	}

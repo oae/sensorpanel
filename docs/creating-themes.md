@@ -200,6 +200,40 @@ warning until frames are added.
 
 Widgets with `visible_if` or `group` are never baked into the static layer.
 
+### Variants
+
+A theme can offer alternative art the user chooses between, for example another
+character. `variants` is optional and sits at the top level:
+
+```json
+"variants": {"default": "aviator", "options": {
+  "aviator": {"label": "Aviator"},
+  "wanderer": {"label": "Wanderer",
+               "background_sequence_path": "assets/variants/wanderer/background",
+               "assets": {"idle-background": "assets/variants/wanderer/idle-background.jpg"}}
+}}
+```
+
+- `default` names the option used when the user has not chosen one (or chose one
+  the theme no longer has, which logs a warning). It must be one of `options`.
+- Option ids are 1-32 lowercase letters, digits, `-` or `_`. `label` is the
+  human-readable name.
+- An option may replace `background_sequence.path` (`background_sequence_path`,
+  the theme needs a `background_sequence`) and the path of any `image` asset by
+  asset id (`assets`). Everything else, including widgets, fonts and the
+  sequence's frame count, FPS and pattern, stays the theme's. Keep the default
+  option's overrides empty so the base paths are its art.
+- All paths stay inside the theme directory; absolute paths and `..` are
+  rejected by validation, as is an override of an unknown or non-image asset.
+- A theme without `variants` behaves exactly as before.
+
+The user's choice is stored per theme in the config file as
+`"theme_variants": {"night-flight": "wanderer"}`, and is set with
+`sensorpanel theme variant [theme] [name]`: without a name it lists the variants
+and marks the selected one; with a name it saves the choice and, if a dashboard
+is running, makes it switch. `theme snapshot-native --variant <name>` renders a
+variant without changing the saved choice.
+
 ### Bars, text, and charts
 
 - Bar `style`: `segments` (0-200; 0 is a solid bar), `segment_gap` (pixels,

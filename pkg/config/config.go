@@ -65,6 +65,9 @@ type Config struct {
 	// Theme settings
 	Theme    string `json:"theme,omitempty"`    // Active theme name (empty = use built-in renderer)
 	Renderer string `json:"renderer,omitempty"` // auto, native, or chrome
+	// ThemeVariants holds the variant the user chose per theme name (see the
+	// "variants" block of a native theme). A theme missing here uses its default.
+	ThemeVariants map[string]string `json:"theme_variants,omitempty"`
 
 	// Sensor settings
 	UpdateInterval  float64                `json:"update_interval,omitempty"` // seconds
@@ -225,6 +228,36 @@ func GetTheme() (string, error) {
 		return "", err
 	}
 	return cfg.Theme, nil
+}
+
+// GetThemeVariant returns the variant chosen for a theme ("" = the theme's default).
+func GetThemeVariant(themeName string) (string, error) {
+	cfg, err := Load()
+	if err != nil {
+		return "", err
+	}
+	return cfg.ThemeVariants[themeName], nil
+}
+
+// SetThemeVariant saves the variant chosen for a theme. An empty variant
+// forgets the choice.
+func SetThemeVariant(themeName, variant string) error {
+	cfg, err := Load()
+	if err != nil {
+		cfg = DefaultConfig()
+	}
+	if variant == "" {
+		delete(cfg.ThemeVariants, themeName)
+		if len(cfg.ThemeVariants) == 0 {
+			cfg.ThemeVariants = nil
+		}
+	} else {
+		if cfg.ThemeVariants == nil {
+			cfg.ThemeVariants = make(map[string]string)
+		}
+		cfg.ThemeVariants[themeName] = variant
+	}
+	return Save(cfg)
 }
 
 // SetProfileID updates the device profile ID and saves the config.

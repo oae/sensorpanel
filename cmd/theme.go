@@ -258,6 +258,7 @@ var (
 	themeSnapshotNativeOutput string
 	themeSnapshotOptions      nativeSnapshotOptions
 	themeSnapshotTime         string
+	themeSnapshotVariant      string
 )
 
 var themeSnapshotNativeCmd = &cobra.Command{
@@ -294,7 +295,7 @@ To check a theme without a running dashboard, feed it data:
 		if !t.HasNative {
 			return fmt.Errorf("theme %q has no native.theme.json", themeName)
 		}
-		nativeTheme, err := nativerender.Load(t.NativePath())
+		nativeTheme, err := loadNativeDefinition(t, themeSnapshotVariant)
 		if err != nil {
 			return err
 		}
