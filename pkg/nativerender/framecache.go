@@ -42,10 +42,10 @@ type FrameCache struct {
 
 	overlay   *image.RGBA // the overlay the versions describe
 	version   []uint32    // per MCU: stamp of the overlay update that last changed it
-	changedAt []uint64    // per MCU: tick of that update
+	changedAt []int64     // per MCU: time of that update in Unix nanoseconds, 0 for never
 	stamp     uint32
-	tick      uint64
-	hot       int // MCUs whose overlay changed within the last loop
+	hot       int       // MCUs whose overlay changed within the last loop
+	hotAt     time.Time // when hot was counted
 
 	frames []cachedFrame
 	spare  jpegcodec.MCUIndex
@@ -125,7 +125,7 @@ func (r *Renderer) NewFrameCache(quality int, backend string) (*FrameCache, erro
 		header: append([]byte(nil), header...), grid: grid,
 		class:     make([]uint8, count),
 		version:   make([]uint32, count),
-		changedAt: make([]uint64, count),
+		changedAt: make([]int64, count),
 		atlasSlot: make([]int32, count),
 		frames:    make([]cachedFrame, len(r.backgroundPaths)),
 		scratch:   image.NewRGBA(image.Rect(0, 0, r.outputWidth, r.outputHeight)),
@@ -201,8 +201,8 @@ func (c *FrameCache) Stats() FrameCacheStats { return c.stats }
 
 // SetOverlay tells the cache what Encode composites over the background from
 // now on. The image is copied. Only MCUs whose overlay pixels differ from the
-// previous overlay are encoded again.
-func (c *FrameCache) SetOverlay(overlay *image.RGBA) error {
+// previous overlay are encoded again. now is the time of the change.
+func (c *FrameCache) SetOverlay(overlay *image.RGBA, now time.Time) error {
 	if overlay == nil || overlay.Rect != c.scratch.Rect || overlay.Stride != c.scratch.Stride {
 		return fmt.Errorf("frame cache overlay is not a %dx%d wire image", c.grid.Width, c.grid.Height)
 	}
@@ -234,25 +234,34 @@ func (c *FrameCache) SetOverlay(overlay *image.RGBA) error {
 			m := row*c.grid.Cols + col
 			c.version[m] = c.stamp
 			if !first { // the first overlay is not a change
-				c.changedAt[m] = c.tick + 1
+				c.changedAt[m] = now.UnixNano()
 			}
 		}
 	}
-	c.hot = 0
-	loop := uint64(len(c.frames))
-	for _, at := range c.changedAt {
-		if at != 0 && at+loop > c.tick {
-			c.hot++
-		}
-	}
+	c.hotAt = time.Time{}
 	return nil
 }
 
 // Worthwhile reports whether caching currently saves work. When most of the
 // overlay keeps changing, nearly every MCU is new in every frame and the
 // plain path is cheaper; the caller should then use it.
-func (c *FrameCache) Worthwhile() bool {
-	return c.overlay != nil && c.hot*2 <= len(c.version)
+func (c *FrameCache) Worthwhile(now time.Time) bool {
+	if c.overlay == nil {
+		return false
+	}
+	if since := now.Sub(c.hotAt); since < 0 || since >= time.Second {
+		// An MCU costs work in every frame of the loop after its overlay
+		// changed, so the MCUs changed within one loop are the load.
+		loop := time.Duration(float64(len(c.frames)) / c.renderer.backgroundFPS * float64(time.Second))
+		nanos := now.UnixNano()
+		c.hot, c.hotAt = 0, now
+		for _, at := range c.changedAt {
+			if at != 0 && nanos-at < int64(loop) && nanos >= at {
+				c.hot++
+			}
+		}
+	}
+	return c.hot*2 <= len(c.version)
 }
 
 // Encode returns the JPEG of the loop frame for now under the current
@@ -264,7 +273,6 @@ func (c *FrameCache) Encode(now time.Time) ([]byte, error) {
 	r := c.renderer
 	frameNumber := r.backgroundIndex(now)
 	frame := &c.frames[frameNumber]
-	c.tick++
 	c.stats.Frames++
 
 	count := len(c.version)

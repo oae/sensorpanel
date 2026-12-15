@@ -1297,13 +1297,13 @@ func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerende
 	}
 	started := time.Now()
 	if !state.frameCacheOverlay {
-		if err := cache.SetOverlay(state.overlay); err != nil {
+		if err := cache.SetOverlay(state.overlay, now); err != nil {
 			state.dropFrameCache(err)
 			return nil
 		}
 		state.frameCacheOverlay = true
 	}
-	if !cache.Worthwhile() {
+	if !cache.Worthwhile(now) {
 		return nil
 	}
 	payload, err := cache.Encode(now)

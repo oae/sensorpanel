@@ -81,7 +81,7 @@ func checkFrameCache(t *testing.T, r *Renderer, backend string, frames int, stil
 			step++
 			r.RecordSnapshot(data, now)
 			r.RenderOutputOverlayInto(overlay, data, now)
-			if err := cache.SetOverlay(overlay); err != nil {
+			if err := cache.SetOverlay(overlay, now); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -163,5 +163,53 @@ func TestFrameCacheNeedsAnAnimatedWireBackground(t *testing.T) {
 	r := New(loopThemeV2(), loopWidth, loopHeight)
 	if _, err := r.NewFrameCache(80, "auto"); err == nil {
 		t.Fatal("a renderer without wire output got a frame cache")
+	}
+}
+
+// When most of the overlay keeps changing the cache steps aside, and it comes
+// back once a loop has passed without such changes, also when nothing calls
+// Encode or SetOverlay in between.
+func TestFrameCacheWorthwhile(t *testing.T) {
+	r := newLoopRenderer(t, loopThemeV2(), loopBenchDir(t))
+	if r.backgroundDecoder == nil {
+		t.Skip("the renderer has no background decoder in this build")
+	}
+	cache, err := r.NewFrameCache(80, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cache.Close()
+	now := time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC)
+	if cache.Worthwhile(now) {
+		t.Fatal("worthwhile without an overlay")
+	}
+	overlay := image.NewRGBA(image.Rect(0, 0, r.OutputWidth(), r.OutputHeight()))
+	if err := cache.SetOverlay(overlay, now); err != nil {
+		t.Fatal(err)
+	}
+	if !cache.Worthwhile(now) {
+		t.Fatal("the first overlay must not count as a change")
+	}
+	for i := range overlay.Pix {
+		overlay.Pix[i] = 200 // everything changes
+	}
+	now = now.Add(time.Second)
+	if err := cache.SetOverlay(overlay, now); err != nil {
+		t.Fatal(err)
+	}
+	if cache.Worthwhile(now) || cache.Worthwhile(now.Add(3*time.Second)) {
+		t.Fatal("worthwhile while the whole overlay changed within the loop")
+	}
+	loop := time.Duration(r.BackgroundFrameCount()) * time.Second / loopFPS
+	if !cache.Worthwhile(now.Add(loop + time.Second)) {
+		t.Fatal("not worthwhile a loop after the last change")
+	}
+	overlay.Pix[0] = 1 // a small change keeps it worthwhile
+	later := now.Add(loop + 2*time.Second)
+	if err := cache.SetOverlay(overlay, later); err != nil {
+		t.Fatal(err)
+	}
+	if !cache.Worthwhile(later) {
+		t.Fatal("one changed MCU made the cache step aside")
 	}
 }

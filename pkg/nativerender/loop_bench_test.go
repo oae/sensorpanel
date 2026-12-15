@@ -320,7 +320,7 @@ func benchmarkLoopPresented(b *testing.B, cached bool) {
 					r.RecordSnapshot(data, now)
 					r.RenderOutputOverlayInto(overlay, data, now)
 					if cached {
-						if err := cache.SetOverlay(overlay); err != nil {
+						if err := cache.SetOverlay(overlay, now); err != nil {
 							b.Fatal(err)
 						}
 					}
