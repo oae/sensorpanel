@@ -14,9 +14,9 @@ func caelestiaBenchData() map[string]interface{} {
 			"name": "NVIDIA GeForce RTX 4090", "load": 18.0, "temperature": 48.0, "power": 49.0,
 		},
 		"memory": map[string]interface{}{"percent": 11.0, "used": 10342.4, "total": 95232.0},
-		"disk":   map[string]interface{}{"disks": []interface{}{map[string]interface{}{"mount_point": "/", "percent": 87.0}}},
-		"network": map[string]interface{}{"interfaces": []interface{}{
-			map[string]interface{}{"name": "eth0", "rx_bytes_per_sec": 1536.0, "tx_bytes_per_sec": 2_621_440.0},
+		"disk":   map[string]interface{}{"_items": []interface{}{map[string]interface{}{"mount": "/", "label": "System", "used": 810.0, "total": 931.5, "percent": 87.0}}},
+		"network": map[string]interface{}{"_items": []interface{}{
+			map[string]interface{}{"interface": "eth0", "rx_rate": 1536.0, "tx_rate": 2_621_440.0},
 		}},
 	}
 }

@@ -2,7 +2,7 @@
 //
 // Supported metrics:
 //   - CPU: temperature, load, frequency
-//   - GPU: temperature, load, memory (NVIDIA via nvidia-smi, AMD via sysfs)
+//   - GPU: temperature, load, memory (NVIDIA via NVML with an nvidia-smi fallback, AMD via sysfs)
 //   - RAM: usage statistics
 //   - Disk: usage per mount point
 //   - Network: throughput per interface

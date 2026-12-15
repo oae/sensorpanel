@@ -108,7 +108,7 @@ export interface NetworkData {
   txTotal: number;
 }
 
-/** NVIDIA GPU statistics via nvidia-smi */
+/** NVIDIA GPU statistics via NVML, with nvidia-smi as a fallback */
 export interface NvidiaGpuData {
   /** GPU name */
   name: string;

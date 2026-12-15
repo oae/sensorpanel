@@ -44,7 +44,7 @@
             
             meta = with pkgs.lib; {
               description = "USB sensor display for system metrics";
-              homepage = "https://github.com/your-username/sensorpanel";
+              homepage = "https://github.com/oae/sensorpanel";
               license = licenses.mit;
               platforms = platforms.linux ++ platforms.darwin;
               mainProgram = "sensorpanel";
