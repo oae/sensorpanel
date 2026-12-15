@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Render the Night Flight theme assets with headless Chrome.
+
+Reads themes/night-flight/source/night-flight.html and writes
+
+  assets/background/frame_0000.jpg .. frame_0143.jpg   6 s loop at 24 fps, 462x1920
+  assets/sprites/bubble.png, alert.png                 cropped, with alpha
+  assets/idle-background.jpg                           the sleep-mode background
+  assets/sprites.json                                  where each sprite sits on the canvas
+
+Everything is rendered at exactly 462x1920 with device scale factor 1 (the
+SVG's own size, not a preview scale). Frame k shows t = k/24 s; every
+animated term in the source has a period of 6 s, so frame 143 flows into
+frame 0.
+
+Requires google-chrome-stable (or --chrome) and Pillow.
+
+  scripts/render-night-flight                 everything
+  scripts/render-night-flight --only sprites  one part: frames, sprites, idle
+  scripts/render-night-flight --jobs 8 --quality 88
+"""
+import argparse
+import base64
+import io
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+WIDTH, HEIGHT = 462, 1920
+FPS, SECONDS = 24, 6
+FRAMES = FPS * SECONDS
+
+
+def find_chrome(explicit):
+    for name in ([explicit] if explicit else []) + ["google-chrome-stable", "google-chrome", "chromium", "chromium-browser"]:
+        path = shutil.which(name)
+        if path:
+            return path
+    sys.exit("Chrome not found: install google-chrome-stable or pass --chrome")
+
+
+class Chrome:
+    """One headless Chrome driven over the DevTools protocol (stdlib only).
+
+    A single session renders many pages: it waits for fonts and two animation
+    frames before every capture, which one-shot --screenshot runs do not do
+    (under load they sometimes caught a half-painted page).
+    """
+
+    def __init__(self, chrome, page, workdir, transparent=False):
+        self.page = page
+        self.transparent = transparent
+        self.profile = tempfile.mkdtemp(prefix="profile-", dir=workdir)
+        self.proc = subprocess.Popen(
+            [chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-sandbox",
+             "--no-first-run", "--disable-extensions", "--force-device-scale-factor=1",
+             f"--window-size={WIDTH},{HEIGHT}", "--allow-file-access-from-files",
+             "--remote-debugging-port=0", f"--user-data-dir={self.profile}", "about:blank"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        port = None
+        for line in self.proc.stderr:
+            if "DevTools listening on" in line:
+                port = int(line.split("ws://127.0.0.1:")[1].split("/")[0])
+                break
+        if port is None:
+            sys.exit("Chrome did not start")
+        threading.Thread(target=lambda: [None for _ in self.proc.stderr], daemon=True).start()
+        for _ in range(50):
+            try:
+                targets = json.load(urllib.request.urlopen(f"http://127.0.0.1:{port}/json"))
+                ws_url = next(t["webSocketDebuggerUrl"] for t in targets if t["type"] == "page")
+                break
+            except (OSError, StopIteration):
+                time.sleep(0.1)
+        else:
+            sys.exit("no Chrome page target")
+        self.ws = WebSocket(ws_url)
+        self.next_id = 0
+        self.call("Page.enable")
+        self.call("Emulation.setDeviceMetricsOverride", width=WIDTH, height=HEIGHT, deviceScaleFactor=1, mobile=False)
+        if transparent:
+            self.call("Emulation.setDefaultBackgroundColorOverride", color={"r": 0, "g": 0, "b": 0, "a": 0})
+
+    def call(self, method, **params):
+        self.next_id += 1
+        self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params}))
+        while True:
+            msg = json.loads(self.ws.recv())
+            if msg.get("id") == self.next_id:
+                if "error" in msg:
+                    sys.exit(f"{method}: {msg['error']}")
+                return msg.get("result", {})
+
+    def shot(self, name, query):
+        self.call("Page.navigate", url=f"{self.page.as_uri()}?{query}")
+        self.call("Runtime.evaluate", awaitPromise=True, expression=(
+            "new Promise(r=>{const go=()=>document.fonts.ready.then(()=>requestAnimationFrame(()=>requestAnimationFrame(r)));"
+            "document.readyState==='complete'?go():addEventListener('load',go)})"))
+        data = self.call("Page.captureScreenshot", format="png",
+                         clip={"x": 0, "y": 0, "width": WIDTH, "height": HEIGHT, "scale": 1})["data"]
+        img = Image.open(io.BytesIO(base64.b64decode(data)))
+        img.load()
+        if img.size != (WIDTH, HEIGHT):
+            sys.exit(f"{name}: expected {WIDTH}x{HEIGHT}, got {img.size[0]}x{img.size[1]}")
+        return img
+
+    def close(self):
+        self.ws.close()
+        self.proc.terminate()
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        shutil.rmtree(self.profile, ignore_errors=True)
+
+
+class WebSocket:
+    """Just enough RFC 6455 for the DevTools protocol: text frames, no extensions."""
+
+    def __init__(self, url):
+        host, rest = url[len("ws://"):].split("/", 1)
+        hostname, port = host.split(":")
+        self.sock = socket.create_connection((hostname, int(port)))
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall((f"GET /{rest} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n"
+                           f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+        reply = b""
+        while b"\r\n\r\n" not in reply:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                sys.exit("DevTools handshake failed")
+            reply += chunk
+        if b" 101 " not in reply.split(b"\r\n")[0]:
+            sys.exit("DevTools handshake refused")
+        self.buffer = reply.split(b"\r\n\r\n", 1)[1]
+
+    def _read(self, n):
+        while len(self.buffer) < n:
+            chunk = self.sock.recv(1 << 20)
+            if not chunk:
+                raise ConnectionError("DevTools connection closed")
+            self.buffer += chunk
+        out, self.buffer = self.buffer[:n], self.buffer[n:]
+        return out
+
+    def send(self, text):
+        payload = text.encode()
+        header = bytearray([0x81])
+        n = len(payload)
+        if n < 126:
+            header.append(0x80 | n)
+        elif n < 1 << 16:
+            header += bytes([0x80 | 126]) + struct.pack(">H", n)
+        else:
+            header += bytes([0x80 | 127]) + struct.pack(">Q", n)
+        mask = os.urandom(4)
+        header += mask
+        masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+        self.sock.sendall(bytes(header) + masked)
+
+    def recv(self):
+        message = b""
+        while True:
+            b0, b1 = self._read(2)
+            n = b1 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._read(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._read(8))[0]
+            payload = self._read(n)
+            opcode = b0 & 0x0F
+            if opcode == 8:
+                raise ConnectionError("DevTools closed the socket")
+            if opcode in (0, 1, 2):
+                message += payload
+                if b0 & 0x80:
+                    return message.decode()
+
+    def close(self):
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+def save_jpeg(img, path, quality, subsampling):
+    img.convert("RGB").save(path, "JPEG", quality=quality, optimize=True, subsampling=subsampling, progressive=False)
+
+
+def render_frames(chrome, page, tmp, out, quality, jobs):
+    folder = out / "assets" / "background"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def worker(j):
+        browser = Chrome(chrome, page, tmp)
+        try:
+            for k in range(j, FRAMES, jobs):
+                img = browser.shot(f"frame_{k:04d}", f"layer=bg&t={k / FPS:.6f}")
+                save_jpeg(img, folder / f"frame_{k + 1:04d}.jpg", quality, 2)  # the loader counts from 1
+        finally:
+            browser.close()
+
+    with ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(worker, range(jobs)))
+    # Loop check: the step from the last frame to the first should be as small as any other step.
+    def step(a, b):
+        da = Image.open(folder / f"frame_{a + 1:04d}.jpg").convert("L")
+        db = Image.open(folder / f"frame_{b + 1:04d}.jpg").convert("L")
+        diff = ImageChops.difference(da, db)
+        return sum(i * n for i, n in enumerate(diff.histogram())) / (WIDTH * HEIGHT)
+
+    print(f"loop check: 143->0 mean diff {step(FRAMES - 1, 0):.3f}, 0->1 {step(0, 1):.3f}, 71->72 {step(71, 72):.3f}")
+    return sum(p.stat().st_size for p in folder.glob("frame_*.jpg"))
+
+
+def render_sprites(chrome, page, tmp, out):
+    folder = out / "assets" / "sprites"
+    folder.mkdir(parents=True, exist_ok=True)
+    placement = {}
+    browser = Chrome(chrome, page, tmp, transparent=True)
+    for name in ("bubble", "alert"):
+        img = browser.shot("sprite-" + name, f"layer={name}").convert("RGBA")
+        box = img.getchannel("A").point(lambda a: 255 if a > 0 else 0).getbbox()
+        if box is None:
+            sys.exit(f"sprite {name} is empty")
+        img.crop(box).save(folder / (name + ".png"), optimize=True)
+        placement[name] = {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
+    browser.close()
+    (out / "assets" / "sprites.json").write_text(json.dumps(placement, indent=2) + "\n")
+    print("sprite placement:", json.dumps(placement))
+    return sum(p.stat().st_size for p in folder.glob("*.png"))
+
+
+def render_idle(chrome, page, tmp, out):
+    path = out / "assets" / "idle-background.jpg"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    browser = Chrome(chrome, page, tmp)
+    img = browser.shot("idle-background", "layer=idle-bg")
+    browser.close()
+    save_jpeg(img, path, 92, 0)
+    return path.stat().st_size
+
+
+def main():
+    here = Path(__file__).resolve().parent
+    theme = here.parent / "themes" / "night-flight"
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--theme", type=Path, default=theme, help="theme directory (default: themes/night-flight)")
+    ap.add_argument("--only", choices=["frames", "sprites", "idle"], help="render one part")
+    ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop frames")
+    ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
+    ap.add_argument("--chrome", help="Chrome binary")
+    args = ap.parse_args()
+
+    page = args.theme / "source" / "night-flight.html"
+    if not page.exists():
+        sys.exit(f"missing {page}")
+    chrome = find_chrome(args.chrome)
+    with tempfile.TemporaryDirectory(prefix="night-flight-") as tmp:
+        sizes = {}
+        if args.only in (None, "sprites"):
+            sizes["sprites"] = render_sprites(chrome, page, tmp, args.theme)
+        if args.only in (None, "idle"):
+            sizes["idle background"] = render_idle(chrome, page, tmp, args.theme)
+        if args.only in (None, "frames"):
+            sizes["frames"] = render_frames(chrome, page, tmp, args.theme, args.quality, args.jobs)
+    total = 0
+    for k, v in sizes.items():
+        total += v
+        print(f"{k}: {v / 1e6:.2f} MB")
+    print(f"total: {total / 1e6:.2f} MB")
+
+
+if __name__ == "__main__":
+    main()
