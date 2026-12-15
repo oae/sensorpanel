@@ -598,6 +598,14 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 	palette := []color.RGBA{fg, r.v2Color(r.theme.Accent2, r.accent2, 1), r.v2Color(r.theme.Accent3, r.accent3, 1)}
 	window := time.Duration(chartWindowSeconds(widget)) * time.Second
 	thickness := max(1, widget.Style.BorderWidth)
+	// An auto-scaled chart shares one top across its series (and group).
+	autoTop, autoScaled := 0.0, false
+	if widget.Style.AutoMax {
+		if first := firstChartBinding(widget); first.Min != 0 || first.Max != 0 {
+			_, maximum := bindingRange(first)
+			autoTop, autoScaled = r.chartCeiling(widget, maximum, now), true
+		}
+	}
 	for seriesIndex, binding := range bindings {
 		points := r.history[bindingKey(binding)]
 		if len(points) < 2 && !widget.Style.TimeAxis {
@@ -622,6 +630,9 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 				maximum = minimum + 1
 			}
 		}
+		if autoScaled && (binding.Min != 0 || binding.Max != 0) {
+			maximum = autoTop
+		}
 		columns := r.chartColumns(points, rect.Dx(), widget.Style.TimeAxis, window, now)
 		lineColor := palette[seriesIndex%len(palette)]
 		fillColor := withAlpha(lineColor, 45)
@@ -643,6 +654,32 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 			lastX, lastY = x, y
 		}
 	}
+	if autoScaled && widget.Style.ScaleLabel {
+		label := strconv.FormatFloat(autoTop, 'f', -1, 64)
+		if minimum, maximum := bindingRange(firstChartBinding(widget)); minimum == 0 && maximum == 100 {
+			label += "%"
+		}
+		labelColor := withAlpha(fg, 170)
+		if widget.Style.TrackColor != "" {
+			labelColor = r.v2Color(widget.Style.TrackColor, labelColor, 1)
+		}
+		size := widget.Style.FontSize
+		if size <= 0 {
+			size = 16
+		}
+		r.v2Text(img, image.Rect(rect.Min.X+5, rect.Min.Y+3, rect.Min.X+5+rect.Dx()/2, rect.Min.Y+3+size+6), label, widget.Style, labelColor, 1)
+	}
+}
+
+// firstChartBinding is the main binding of a chart, else its first series.
+func firstChartBinding(widget Widget) Binding {
+	if widget.Binding != nil {
+		return *widget.Binding
+	}
+	if len(widget.Series) > 0 {
+		return widget.Series[0]
+	}
+	return Binding{}
 }
 
 func chartY(value, minimum, maximum float64, rect image.Rectangle) int {

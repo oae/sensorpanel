@@ -222,6 +222,17 @@ Widgets with `visible_if` or `group` are never baked into the static layer.
   `style.time_axis: true` places samples by age and leaves gaps where data is
   missing; without it samples spread over the width. Charts that only use
   `series` draw without a main binding.
+  `style.auto_max: true` scales the top of a chart to a round ceiling (1, 2,
+  2.5, 4, 5, 7.5 times a power of ten: 10, 20, 25, 40, 50, 75, 100 ...) of the
+  largest sample in the visible window, so a quiet load fills the chart. The
+  ceiling is never below `style.auto_max_floor` and never above the binding's
+  `max` (a binding needs a `max` to autoscale). Charts with the same
+  `style.scale_group` in a layout share one ceiling over all of their series,
+  so they stay comparable. `style.scale_label: true` writes the ceiling (for
+  example `40%`) in the chart's top-left corner, using the widget's `font`,
+  `font_size` and `track_color` (default: the text colour, faded); one widget
+  of a group is enough. The window maximum is read from the end of the stored
+  history, once per chart and frame.
 - `value` widgets show string bindings as text; `format` may use `{value}` or
   `%s` for strings. An empty string draws nothing.
 

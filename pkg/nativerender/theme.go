@@ -137,6 +137,16 @@ type WidgetStyle struct {
 	// Charts: place samples by their age across the history window instead of
 	// spreading the samples that exist over the full width.
 	TimeAxis bool `json:"time_axis,omitempty"`
+	// AutoMax scales the top of a chart to a round ceiling (1, 2, 2.5, 4, 5,
+	// 7.5 times a power of ten) of the largest sample in the visible window,
+	// never below AutoMaxFloor and never above the binding's max. Charts with
+	// the same ScaleGroup share one ceiling, computed over all of them.
+	// ScaleLabel writes the ceiling in the chart's top-left corner, in the
+	// widget's font and in track_color (default: the text colour, faded).
+	AutoMax      bool    `json:"auto_max,omitempty"`
+	AutoMaxFloor float64 `json:"auto_max_floor,omitempty"`
+	ScaleGroup   string  `json:"scale_group,omitempty"`
+	ScaleLabel   bool    `json:"scale_label,omitempty"`
 }
 
 // Widget is one layer on a V2 freeform canvas.

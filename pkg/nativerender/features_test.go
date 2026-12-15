@@ -1380,3 +1380,113 @@ func TestBarMarkerFromBinding(t *testing.T) {
 		t.Error("marker_binding on a text widget validated")
 	}
 }
+
+func autoScaleTheme(floor float64, group string) *Theme {
+	chart := func(id, field string, y int, label bool) Widget {
+		return Widget{
+			ID: id, Type: "area", Rect: Rect{X: 10, Y: y, Width: 100, Height: 40},
+			Binding:        &Binding{Provider: "cpu", Field: field, Max: 100},
+			HistorySeconds: 100,
+			Style: WidgetStyle{Color: "#00ff00", TimeAxis: true, AutoMax: true, AutoMaxFloor: floor,
+				ScaleGroup: group, ScaleLabel: label},
+		}
+	}
+	return &Theme{
+		SchemaVersion: 2, Layout: "freeform_v2", Width: 120, Height: 100, Background: "#000000",
+		Canvas:  &Canvas{Width: 120, Height: 100},
+		Widgets: []Widget{chart("a", "load", 5, true), chart("b", "temp", 55, false)},
+	}
+}
+
+func TestNiceCeiling(t *testing.T) {
+	for value, want := range map[float64]float64{0: 0, 3: 4, 4: 4, 4.1: 5, 7: 7.5, 8: 10, 10: 10, 11: 20, 21: 25, 26: 40, 41: 50, 51: 75, 76: 100, 100: 100, 0.3: 0.4, 130: 200} {
+		if got := niceCeiling(value); math.Abs(got-want) > 1e-9 {
+			t.Errorf("niceCeiling(%v) = %v, want %v", value, got, want)
+		}
+	}
+}
+
+func TestChartCeilingFloorCapAndWindow(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	r := New(autoScaleTheme(20, ""), 120, 100)
+	widget := r.theme.Widgets[0]
+	record := func(ago int, load float64) {
+		r.RecordSnapshot(map[string]interface{}{"cpu": map[string]interface{}{"load": load, "temp": 0.0}}, now.Add(-time.Duration(ago)*time.Second))
+	}
+	record(90, 95) // a spike inside the window
+	record(10, 6)
+	if got := r.chartCeiling(widget, 100, now); got != 100 {
+		t.Errorf("ceiling with a 95 spike = %v, want 100", got)
+	}
+	// Once the spike is older than the window it no longer counts, and the
+	// floor holds the scale at 20.
+	if got := r.chartCeiling(widget, 100, now.Add(30*time.Second)); got != 20 {
+		t.Errorf("ceiling after the spike left the window = %v, want the floor 20", got)
+	}
+	record(0, 33)
+	if got := r.chartCeiling(widget, 100, now); got != 100 {
+		t.Errorf("spike still in window: got %v", got)
+	}
+	if got := r.chartCeiling(widget, 50, now); got != 50 {
+		t.Errorf("ceiling must not exceed the binding max, got %v", got)
+	}
+}
+
+func TestScaleGroupSharesOneCeiling(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	feed := func(r *Renderer) {
+		for i := 0; i <= 10; i++ {
+			r.RecordSnapshot(map[string]interface{}{"cpu": map[string]interface{}{"load": 8.0, "temp": 45.0}}, now.Add(-time.Duration(10-i)*time.Second))
+		}
+	}
+	grouped := New(autoScaleTheme(20, "load"), 120, 100)
+	feed(grouped)
+	if a, b := grouped.chartCeiling(grouped.theme.Widgets[0], 100, now), grouped.chartCeiling(grouped.theme.Widgets[1], 100, now); a != 50 || b != 50 {
+		t.Errorf("grouped ceilings = %v and %v, want both 50", a, b)
+	}
+	alone := New(autoScaleTheme(20, ""), 120, 100)
+	feed(alone)
+	if a, b := alone.chartCeiling(alone.theme.Widgets[0], 100, now), alone.chartCeiling(alone.theme.Widgets[1], 100, now); a != 20 || b != 50 {
+		t.Errorf("ungrouped ceilings = %v and %v, want 20 and 50", a, b)
+	}
+}
+
+func TestAutoMaxChartFillsTheHeightAndDrawsItsLabel(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	topInk := func(theme *Theme) int {
+		r := New(theme, 120, 100)
+		for i := 0; i <= 100; i++ {
+			r.RecordSnapshot(map[string]interface{}{"cpu": map[string]interface{}{"load": 10.0, "temp": 10.0}}, now.Add(-time.Duration(100-i)*time.Second))
+		}
+		overlay := r.RenderOverlay(map[string]interface{}{"cpu": map[string]interface{}{"load": 10.0, "temp": 10.0}}, now)
+		for y := 55; y < 95; y++ { // chart "b" has no label
+			if overlay.RGBAAt(100, y).A != 0 {
+				return y
+			}
+		}
+		return -1
+	}
+	scaled := topInk(autoScaleTheme(10, ""))
+	flat := autoScaleTheme(10, "")
+	for i := range flat.Widgets {
+		flat.Widgets[i].Style.AutoMax = false
+	}
+	if fixed := topInk(flat); !(scaled >= 0 && scaled < 57 && fixed > 85) {
+		t.Errorf("a 10%% load should reach the top of an auto-scaled chart (%d) and stay at the bottom of a fixed one (%d)", scaled, fixed)
+	}
+	r := New(autoScaleTheme(10, ""), 120, 100)
+	r.RecordSnapshot(cpuLoad(10), now)
+	overlay := r.RenderOverlay(cpuLoad(10), now)
+	ink := false
+	for y := 8; y < 24 && !ink; y++ { // top-left corner of chart "a"
+		for x := 15; x < 50; x++ {
+			if overlay.RGBAAt(x, y).A != 0 {
+				ink = true
+				break
+			}
+		}
+	}
+	if !ink {
+		t.Error("scale_label drew nothing in the chart's corner")
+	}
+}

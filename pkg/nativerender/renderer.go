@@ -77,6 +77,7 @@ type Renderer struct {
 	history        map[string][]historyPoint
 	historySeries  []historySeries
 	historyChanged bool
+	scaleGroups    map[string][]Widget // chart widgets by style.scale_group
 	chart          chartScratch
 	signatureTerms []signatureTerm
 }
@@ -111,6 +112,7 @@ func New(theme *Theme, width, height int) *Renderer {
 		r.backgroundPrefetch = theme.Performance.PrefetchFrames
 	}
 	r.historySeries = collectHistorySeries(theme)
+	r.scaleGroups = collectScaleGroups(theme)
 	return r
 }
 

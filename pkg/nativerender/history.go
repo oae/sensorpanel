@@ -305,3 +305,86 @@ func (r *Renderer) FillDemoHistory(now time.Time) {
 	}
 	r.historyChanged = true
 }
+
+// collectScaleGroups lists the auto-scaled charts of each scale_group.
+func collectScaleGroups(theme *Theme) map[string][]Widget {
+	if theme.Layout != "freeform_v2" {
+		return nil
+	}
+	groups := map[string][]Widget{}
+	add := func(widget Widget) {
+		if isChartWidget(widget) && widget.Style.AutoMax && widget.Style.ScaleGroup != "" {
+			groups[widget.Style.ScaleGroup] = append(groups[widget.Style.ScaleGroup], widget)
+		}
+	}
+	for _, widget := range theme.Widgets {
+		add(widget)
+	}
+	if theme.Idle != nil {
+		for _, widget := range theme.Idle.Widgets {
+			add(widget)
+		}
+	}
+	return groups
+}
+
+// niceCeiling rounds value up to 1, 2, 2.5, 4, 5 or 7.5 times a power of ten.
+func niceCeiling(value float64) float64 {
+	if value <= 0 || math.IsNaN(value) || math.IsInf(value, 0) {
+		return 0
+	}
+	scale := math.Pow(10, math.Floor(math.Log10(value)))
+	for _, step := range [...]float64{1, 2, 2.5, 4, 5, 7.5, 10} {
+		if value <= step*scale*(1+1e-9) {
+			return step * scale
+		}
+	}
+	return 10 * scale
+}
+
+// windowMax is the largest sample of the widget's series inside its window
+// (all samples when the chart has no time axis).
+func (r *Renderer) windowMax(widget Widget, now time.Time) (float64, bool) {
+	start := now.Add(-time.Duration(chartWindowSeconds(widget)) * time.Second)
+	bindings := make([]Binding, 0, len(widget.Series)+1)
+	if widget.Binding != nil {
+		bindings = append(bindings, *widget.Binding)
+	}
+	bindings = append(bindings, widget.Series...)
+	best, found := 0.0, false
+	for _, binding := range bindings {
+		points := r.history[bindingKey(binding)]
+		// Samples are in time order: walk back from the newest and stop at
+		// the window's start instead of scanning the whole series.
+		for i := len(points) - 1; i >= 0; i-- {
+			if widget.Style.TimeAxis && points[i].at.Before(start) {
+				break
+			}
+			if !found || points[i].value > best {
+				best, found = points[i].value, true
+			}
+		}
+	}
+	return best, found
+}
+
+// chartCeiling returns the top of an auto-scaled chart: the nice ceiling of
+// the largest sample of the widget, or of its whole scale group, raised to
+// auto_max_floor and cut at the binding's max.
+func (r *Renderer) chartCeiling(widget Widget, maximum float64, now time.Time) float64 {
+	members := r.scaleGroups[widget.Style.ScaleGroup]
+	if widget.Style.ScaleGroup == "" || len(members) == 0 {
+		members = []Widget{widget}
+	}
+	peak, found := 0.0, false
+	for _, member := range members {
+		if value, ok := r.windowMax(member, now); ok && (!found || value > peak) {
+			peak, found = value, true
+		}
+	}
+	ceiling := math.Max(niceCeiling(peak), widget.Style.AutoMaxFloor)
+	if ceiling <= 0 || ceiling > maximum {
+		ceiling = maximum
+	}
+	return ceiling
+}
