@@ -11,6 +11,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -148,15 +149,29 @@ func (r *Renderer) LoadBackgroundSequence(baseDir string) error {
 	for i := 1; i <= frameCount; i++ {
 		path := filepath.Join(dir, fmt.Sprintf(seq.Pattern, i))
 		if _, err := os.Stat(path); err != nil {
-			if seq.Frames <= 0 && os.IsNotExist(err) {
-				continue
+			if os.IsNotExist(err) {
+				if seq.Frames <= 0 {
+					continue // auto-detected sequences may have gaps
+				}
+				if i == 1 {
+					// Explicit count but no first frame: the frames were never
+					// generated (untracked build output); handled below.
+					break
+				}
 			}
 			return err
 		}
 		paths = append(paths, path)
 	}
 	if len(paths) == 0 {
-		return fmt.Errorf("background sequence %s has no frames", dir)
+		// Frames are generated, git-ignored assets in some themes. Fall back to
+		// the static background; with no paths the renderer reports 0 preferred
+		// FPS and 0 frames, so the run loop treats the theme as static.
+		log.Printf("warning: background sequence %s has no frames; using the static background", dir)
+		r.backgroundPaths = nil
+		r.backgroundJPEG = nil
+		r.invalidateV2Caches()
+		return nil
 	}
 	if r.wireOutput {
 		transformed, err := r.prepareWireBackgrounds(paths)
