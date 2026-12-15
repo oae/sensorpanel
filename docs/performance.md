@@ -1,8 +1,8 @@
 # Native renderer performance
 
 The Trofeo native renderer is designed around the LY panel's actual protocol:
-each update is a complete JPEG delivered as 512-byte records in 4096-byte USB
-writes. The firmware does not expose rectangular framebuffer updates, so the
+each update is a complete JPEG delivered as 512-byte records in one USB bulk
+transfer. The firmware does not expose rectangular framebuffer updates, so the
 host must reduce work before the final full-frame transfer.
 
 ## Pipeline
@@ -14,7 +14,7 @@ re-encode. The cache key includes
 source path, size, modification time, output dimensions, rotation, and cache
 format version. Changing the video invalidates the cache automatically.
 
-During active playback:
+During active playback the plain path does this for every frame:
 
 1. A persistent TurboJPEG decoder writes the selected background directly into
    a reusable physical RGBA canvas.
@@ -22,8 +22,51 @@ During active playback:
    change, normally once per second.
 3. The cached overlay is composited by the optimized native blender.
 4. A persistent TurboJPEG encoder writes into a preallocated output buffer.
-5. The LY packetizer fills a reusable packet buffer and sends protocol-defined
-   4096-byte transfers using one frame deadline.
+5. The LY packetizer fills a reusable packet buffer and sends it in one bulk
+   transfer. (4096-byte writes cost about forty libusb round trips per frame,
+   close to 2% of a core at 24 FPS, for the same packets on the wire.)
+
+### Frame cache
+
+Steps 1, 3 and 4 touch the whole frame, and on a profile of a 24 FPS theme
+they were 79% of the CPU, although little of a frame is new: the animation is
+a loop, so the frame shown now was shown one loop ago, and the overlay changes
+in a few places a second.
+
+`nativerender.FrameCache` therefore keeps, for every loop frame, the JPEG last
+sent for it, taken apart into its MCUs (16x16 pixel units), and remembers which
+overlay content each MCU was made with. When the frame comes round again, only
+the MCUs whose overlay pixels changed since are produced:
+
+- their background pixels are decoded from a small JPEG spliced together from
+  the loop frame's own data for those MCUs,
+- the overlay is blended over them and the result is encoded as a small atlas
+  image,
+- and the atlas's entropy-coded bits are spliced between the kept ones
+  (`jpegcodec.Splicer`), coding again only the DC differences at the seams.
+
+The result is byte for byte the JPEG the plain path produces. That rests on
+the encoder and decoder treating each MCU on its own, which is checked rather
+than assumed: when the cache is created it encodes a test image whole and from
+scrambled MCUs, decodes the first loop frame whole and from scrambled MCUs, and
+refuses to work unless both pairs match. MCUs cut by the right or bottom edge
+of the frame are handled in atlases of their own, because encoders complete
+them differently.
+
+The run loop falls back to the plain path when the cache is refused, while
+more than half of the frame keeps changing, or with `--frame-cache=false`. The
+first pass through a loop costs slightly more than the plain path, since every
+frame is produced whole and then indexed. The cache costs memory: the process
+with a 144-frame 1920x462 loop grew by about 55 MB.
+
+### Sensor collection
+
+A V2 theme tells the collector which readings it binds. Providers it does not
+use are collected at the idle cadence, and the NVIDIA fan speed (about 2 ms of
+CPU per NVML query, five times the rest of the GPU query together) is read
+every 30 s when nothing shows it. A request for the sensor snapshot through
+the management API makes every reading wanted for a minute, so Studio sees
+fresh values while it is open.
 
 The scheduler uses monotonic deadlines. If work misses a deadline it drops the
 obsolete animation position instead of building a queue.
@@ -69,7 +112,19 @@ sensorpanel benchmark --native-theme trofeo --orientation 90 \
 Use `--json` for machine-readable results. CPU is reported as a percentage of
 one logical core using process user+system CPU time, not lifetime `ps` average.
 The stage table separates sensor, overlay, background decode, composite, JPEG
-encode, packetization, USB write, and ACK latency.
+encode, packetization, USB write, and ACK latency. For frames from the frame
+cache, `background` is the cache's whole cost and `composite` and `encode` are
+zero.
+
+Useful flags for an animated theme:
+
+- `--live` draws what the dashboard draws: its saved chart history and
+  external data.
+- `--settle 10s` runs unmeasured first, so that the first pass through the
+  loop is not counted.
+- `--frame-cache=false` measures the plain path.
+- `--verify-frames` also produces every cached frame the plain way and fails
+  if a single byte differs (it costs the CPU the cache saves).
 
 For profiling:
 
@@ -91,6 +146,21 @@ theme, JPEG quality 68) were:
 |---|---:|---:|---:|
 | Active | 34.8% CPU | 9.44% CPU | 24.00 |
 | Idle | 4.43% CPU | 0.45% CPU | 1.00 |
+
+An animated V2 theme of about ninety widgets over a 144-frame loop (JPEG
+quality 80, sensors every second), same panel, 24.00 FPS delivered in each
+case:
+
+| Step | CPU |
+|---|---:|
+| Plain path, 4096-byte writes | 13.28% |
+| Frame cache and one bulk transfer per frame | 2.96% |
+| Cheaper overlay redraw | 2.84% |
+| Unused sensor readings collected less often | 2.40% |
+
+The first row is a 60 s run, the others 90 s runs after `--settle 10s`. The
+bulk transfer on its own was measured in 25 s runs that include the loop's
+first pass: 8.18% with 4096-byte writes, 6.24% with one transfer.
 
 The Trofeo panel itself caps out at about 24 FPS: its firmware acknowledges each
 frame roughly every 41 ms regardless of JPEG size, so targets above 24 FPS
