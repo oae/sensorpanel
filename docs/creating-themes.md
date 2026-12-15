@@ -92,7 +92,7 @@ Add `native.theme.json` to the theme directory:
       "rect": {"x": 24, "y": 100, "width": 180, "height": 64},
       "binding": {
         "provider": "cpu",
-        "field": "usage_percent",
+        "field": "load",
         "min": 0,
         "max": 100,
         "clamp": true,
@@ -118,6 +118,17 @@ Add `native.theme.json` to the theme directory:
 }
 ```
 
+Bindings address sensor data by `provider` (the sensor ID: `cpu`, `memory`,
+`disk`, `network`, `nvidia_gpu`, `amd_gpu`, `motherboard`, `hostname`) and
+`field` (the snake_case JSON name, for example `load`, `temperature`,
+`memory_used`, `rx_rate`, `cpu_fan`, `dimm1_temp`). Run
+`sensorpanel sensor read --json` to see the exact names and shapes on your
+machine, or `sensorpanel sensor list` for the field counts. `disk` and `network`
+hold one entry per mount point or interface: use `"select": "best"` to take the
+busiest one, or `item_key`/`item_value` (for example `"item_key": "mount",
+"item_value": "/home"`) to pick one. Use a `fallbacks` list to try another
+provider, such as `amd_gpu` after `nvidia_gpu`.
+
 Schema V2 widget types are `text`, `value`, `clock`, `bar`, `gauge`, `line`,
 `area`, `sparkline`, `panel`, and `image`. Every widget has an exact pixel
 rectangle and may specify `z_index`, `rotation` (0/90/180/270), `opacity`,
@@ -128,9 +139,9 @@ formatters for clock, RPM, VRAM, and transfer-rate values. Text widgets can
 combine named `bindings` in templates such as `{used} / {total} GB`. Charts
 keep bounded history in RAM and can use `series` for multiple bindings.
 
-`performance.profile` accepts `power-saver` (6 FPS), `balanced` (8 FPS), or
-`smooth` (12 FPS). `target_fps`, `jpeg_quality`, and `prefetch_frames` override
-the profile defaults. The Trofeo pipeline keeps compressed source frames in a
+`performance.profile` accepts `power-saver` (6 FPS, JPEG quality 72), `balanced`
+(8 FPS, quality 78), or `smooth` (12 FPS, quality 80). `target_fps`,
+`jpeg_quality`, and `prefetch_frames` override the profile defaults. The Trofeo pipeline keeps compressed source frames in a
 bounded cache and reuses a small decoded-frame ring; it never retains the whole
 animation as raw RGBA. On LY panels, background JPEGs are rotated once into
 `$XDG_CACHE_HOME/sensorpanel/native-background/` and reused on later starts.
@@ -157,6 +168,26 @@ copy with all assets and 75 editable layers. Applying directly over a V1 theme
 is rejected, so the known-good source cannot be accidentally replaced.
 Existing React themes continue to work through `--renderer chrome`.
 
+### Bundled themes
+
+`caelestia` and `trofeo` ship inside the sensorpanel binary (their source is in
+`themes/` in the repository) and are installed into your themes directory the
+first time they are selected or loaded; an installed theme is never
+overwritten. `sensorpanel theme list` shows bundled themes that are not
+installed. They make good starting points: install one, then clone it in
+Management Studio or copy its directory. `neonpulse` is a web theme that is not
+bundled; build it with `npm install && npm run build` in `themes/neonpulse`.
+
+The `trofeo` background video frames (`assets/background/`) are gitignored and
+not bundled, so a fresh install renders the plain background and logs one
+warning until frames are added.
+
+To preview a native theme without a panel attached, render it to PNG:
+
+```bash
+sensorpanel theme snapshot-native caelestia -o caelestia.png
+```
+
 ## Using the SDK
 
 The SDK provides React hooks for accessing sensor data:
@@ -172,10 +203,12 @@ function App() {
     return <div>Connecting...</div>;
   }
 
+  const gpu = data.nvidiaGpu ?? data.amdGpu;
+
   return (
     <div>
-      <p>CPU: {data.cpu.load}%</p>
-      <p>GPU: {data.gpu.temperature}°C</p>
+      <p>CPU: {data.cpu?.load}%</p>
+      <p>GPU: {gpu?.temperature ?? "--"}°C</p>
     </div>
   );
 }
@@ -188,8 +221,10 @@ function App() {
 | `useSensorData()` | `SensorData \| null` | All sensor data |
 | `useConnectionStatus()` | `ConnectionStatus` | "connecting", "connected", "disconnected", "error" |
 | `useCpuData()` | `CpuData \| null` | CPU data only |
-| `useGpuData()` | `GpuData \| null` | GPU data only |
+| `useGpuData()` | `GpuData \| null` | GPU data only (AMD, else NVIDIA) |
 | `useMemoryData()` | `MemoryData \| null` | Memory data only |
+| `useMotherboardData()` | `MotherboardData \| null` | Fans, voltage, DIMM temperatures |
+| `useHostnameData()` | `HostnameData \| null` | System hostname |
 
 ### Utility Functions
 
@@ -202,41 +237,63 @@ formatRate(1048576);      // "1.0 MB/s"
 
 ## Data Types
 
+These mirror `lib/sensorpanel/types.ts` in your theme (generated from the
+sensors by `sensorpanel sensor types`). Every provider key is optional: it is
+missing when that sensor is unavailable or disabled. Fields marked `?` may be
+absent.
+
 ```typescript
 interface SensorData {
-  cpu: {
-    temperature?: number;  // Celsius
-    load: number;          // 0-100
-    frequency?: number;    // MHz
-    cores?: number;
+  cpu?: {
+    name: string;
+    load: number;           // 0-100
+    temperature?: number;   // Celsius
+    frequency?: number;     // MHz
+    cores: number;
   };
-  gpu: {
-    available: boolean;
-    name?: string;
-    temperature?: number;
-    load?: number;
-    memoryUsed?: number;   // MB
-    memoryTotal?: number;  // MB
-    power?: number;        // Watts
+  nvidiaGpu?: GpuData;      // or amdGpu, whichever exists
+  amdGpu?: GpuData;
+  memory?: {
+    used: number;           // MB
+    total: number;          // MB
+    available: number;      // MB
+    percent: number;        // 0-100
   };
-  memory: {
-    used: number;          // MB
-    total: number;         // MB
-    available: number;     // MB
-    percent: number;       // 0-100
-  };
-  disk: Record<string, {
-    mountpoint: string;
-    used: number;          // GB
-    total: number;         // GB
-    free: number;          // GB
-    percent: number;       // 0-100
+  disk?: Record<string, {
+    mount: string;
+    label: string;          // disk.labels alias, or the mount point
+    used: number;           // GB
+    total: number;          // GB
+    free: number;           // GB
+    percent: number;        // 0-100
   }>;
-  network: Record<string, {
+  network?: Record<string, {
     interface: string;
-    rxRate: number;        // bytes/sec
-    txRate: number;        // bytes/sec
+    rxRate: number;         // bytes/sec
+    txRate: number;         // bytes/sec
+    rxTotal: number;        // bytes
+    txTotal: number;        // bytes
   }>;
+  motherboard?: {           // Linux only
+    cpuFan?: number;        // RPM (also chipsetFan, systemFan1..3)
+    cpuVoltage?: number;    // V
+    dimm1Temp?: number;     // Celsius (dimm1Temp..dimm4Temp)
+  };
+  hostname?: { hostname: string };
+  timestamp?: number;
+}
+
+interface GpuData {
+  name: string;
+  temperature?: number;     // Celsius
+  load?: number;            // 0-100
+  memoryUsed?: number;      // MB
+  memoryTotal?: number;     // MB
+  power?: number;           // Watts
+  fanSpeed?: number;        // %
+  clock?: number;           // MHz
+  memoryClock?: number;     // MHz
+  // AmdGpuData also has voltage?: number (V)
 }
 
 type ConnectionStatus = "connecting" | "connected" | "disconnected" | "error";
@@ -310,10 +367,12 @@ for an ultrawide strip rather than a small 480×320 grid:
   JPEG-compressed full frames, not regional RGB565 updates.
 - Avoid tiny labels at the far edges; the panel is usually viewed through a
   side window at an angle.
-- The balanced native video profile targets 8 FPS. Full-screen video always
+- The `balanced` profile defaults to 8 FPS and the bundled theme raises its
+  video to 24 FPS while you are active; the panel's firmware paces frames at
+  about 24 FPS at most regardless of JPEG size. Full-screen video always
   requires complete JPEG frames, so use `power-saver` when fan noise and CPU
   use matter more than motion smoothness.
-- The included `trofeo` theme has a native JSON definition for portrait use:
+- The bundled `trofeo` theme has a native JSON definition for portrait use:
   `sensorpanel run --orientation 90 --renderer native`.
 
 ## Example Themes
@@ -327,7 +386,7 @@ function App() {
   
   return (
     <div style={{ fontSize: 48, textAlign: 'center', paddingTop: 120 }}>
-      CPU: {data.cpu.load.toFixed(0)}%
+      CPU: {data.cpu?.load.toFixed(0)}%
     </div>
   );
 }
@@ -342,10 +401,10 @@ function App() {
   
   return (
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, padding: 8, height: '100%' }}>
-      <Metric label="CPU" value={`${data.cpu.load.toFixed(0)}%`} />
-      <Metric label="GPU" value={`${data.gpu.load?.toFixed(0) ?? '--'}%`} />
-      <Metric label="RAM" value={`${data.memory.percent.toFixed(0)}%`} />
-      <Metric label="TEMP" value={`${data.cpu.temperature?.toFixed(0) ?? '--'}°C`} />
+      <Metric label="CPU" value={`${data.cpu?.load.toFixed(0) ?? '--'}%`} />
+      <Metric label="GPU" value={`${(data.nvidiaGpu ?? data.amdGpu)?.load?.toFixed(0) ?? '--'}%`} />
+      <Metric label="RAM" value={`${data.memory?.percent.toFixed(0) ?? '--'}%`} />
+      <Metric label="TEMP" value={`${data.cpu?.temperature?.toFixed(0) ?? '--'}°C`} />
     </div>
   );
 }

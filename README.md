@@ -6,17 +6,26 @@
 
 A cross-platform CLI tool for driving USB LCD displays as real-time system monitoring dashboards.
 
-![Dashboard Example](docs/dashboard-preview.png)
+<p align="center">
+  <img src="docs/screenshots/caelestia.png" alt="Caelestia theme" height="640">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/trofeo.png" alt="Trofeo theme" height="640">
+</p>
+
+The bundled `caelestia` (left) and `trofeo` (right) themes, rendered by the
+native renderer in portrait orientation with sample data. See
+[Bundled themes](#bundled-themes).
 
 ## Features
 
 - **Multi-device support** - Modular device profiles for different USB displays
 - **Easy device contribution** - Interactive wizard to add support for new panels
-- **Real-time monitoring** - CPU, GPU (NVIDIA/AMD), RAM, disk, and network stats
+- **Real-time monitoring** - CPU, GPU (NVIDIA/AMD), RAM, disk, network, hostname, and motherboard (fans, voltages, DIMM temperatures) stats
 - **Media display modes** - Static images, animated GIFs, and a now-playing dashboard
 - **Music dashboard** - Cover art, song metadata, progress waveform, and synchronized lyrics
 - **Regional USB updates** - Sends only changed rectangles when the panel protocol supports it
 - **Dynamic sensor config** - Enable/disable sensors and configure options at runtime
+- **Bundled themes** - `caelestia` and `trofeo` ship inside the binary and install themselves on first use
 - **Theme renderer selection** - Use Chrome-rendered web themes or low-overhead native JSON themes
 - **Local Management Studio** - Visually arrange sensors, charts, images, fonts, and cropped video backgrounds
 - **Web-based themes** - Create custom themes using React + TypeScript
@@ -101,13 +110,17 @@ nix build
 
 ## Supported Devices
 
-SensorPanel uses a modular device profile system. Currently supported:
+SensorPanel uses a modular device profile system. Built-in profiles:
 
 | Device | Resolution | Color Format | Notes |
 |--------|------------|--------------|-------|
-| QTKeJi/AIDA64 USB Display | 480x320 | RGB565 BE | VID 0x1908 |
-| Thermalright Trofeo Vision 9.16 LCD | 1920x462 | RGB888 → JPEG | USB high-speed LY bulk protocol, VID:PID 0416:5408 |
-| Generic AX206-based frames | Various | RGB565 | GEMBIRD, Pearl, Coby, etc. |
+| QTKeJi/AIDA64 USB Display (AX206-style) | 480x320 | RGB565 BE | SCSI vendor commands, USB full speed, VID:PID `1908:0102` or `1908:0103` |
+| Thermalright Trofeo Vision 9.16 LCD | 1920x462 | RGB888 -> JPEG | LY bulk protocol (USB high speed), VID:PID `0416:5408` |
+
+A USB display that matches no profile is not rejected: SensorPanel falls back to
+a generic profile (480x320, RGB565, the QTKeJi protocol, which many AX206-based
+frames share). It may work, but is untested. Run `sensorpanel device list --all`
+to see USB devices with bulk endpoints that are not recognised.
 
 **Don't see your device?** Run `sensorpanel device create` to add support for it!
 
@@ -182,6 +195,18 @@ behavior, requirements, lyrics behavior, and service setup.
 
 Configure sensor behavior with `--opt` flags or in config.json:
 
+Options live under the `sensor_options` key of `config.json`:
+
+```json
+{
+  "sensor_options": {
+    "disk.mounts": ["/", "/home"],
+    "disk.labels": {"/": "Root", "/home": "Home"},
+    "network.interface": "eth*"
+  }
+}
+```
+
 ```bash
 # Show available sensor options
 sensorpanel sensor opts
@@ -192,15 +217,18 @@ sensorpanel run --opt disk.mounts=/,/home --opt network.interface=eth*
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `disk.mounts` | `[]string` | Disk mount points to monitor |
+| `disk.mounts` | `[]string` | Disk mount points to monitor (default `/`) |
+| `disk.labels` | `map[string]string` | Display labels for mount points, set in `config.json` only: `"disk.labels": {"/": "Root", "/home": "Home"}` |
 | `network.interface` | `string` | Network interface filter (supports `*` wildcard) |
-| `nvidia_gpu.smi_path` | `string` | Custom path to nvidia-smi binary |
+| `nvidia_gpu.smi_path` | `string` | Custom path to the `nvidia-smi` binary, used only when NVML is unavailable |
 
 ### Device Management
 
 ```bash
 sensorpanel device list      # List connected USB displays
+sensorpanel device list -a   # Also list other USB devices with bulk endpoints
 sensorpanel device select    # Interactive device selection
+sensorpanel device select 1  # Select entry 1 of the list
 sensorpanel device info      # Show current device and profile info
 sensorpanel device create    # Generate code for new device support
 sensorpanel device reset     # Reset to defaults
@@ -209,12 +237,13 @@ sensorpanel device reset     # Reset to defaults
 ### Theme Management
 
 ```bash
-sensorpanel theme list              # List installed themes
+sensorpanel theme list              # List installed and bundled themes
 sensorpanel theme create <name>     # Create from React+TypeScript template
 sensorpanel theme select <name>     # Set active theme
 sensorpanel theme dev [name]        # Start dev server with hot reload
 sensorpanel theme build [name]      # Build theme for production
-sensorpanel theme preview [name]    # Open in browser
+sensorpanel theme preview [name]    # Open a web theme's dist/ in the browser (mock data)
+sensorpanel theme snapshot-native [name] -o out.png  # Render a native theme to PNG with live sensor data
 sensorpanel theme delete <name>     # Remove theme
 sensorpanel theme path              # Show themes directory
 sensorpanel theme sdk update [name] # Update SDK in existing theme
@@ -223,6 +252,32 @@ sensorpanel theme browser status    # Check browser availability
 sensorpanel theme browser remove    # Remove cached browser
 sensorpanel ui                      # Open the running native Management Studio
 ```
+
+#### Bundled themes
+
+`caelestia` and `trofeo` are embedded in the binary. The first time one is
+selected or loaded (`theme select`, `run`, `theme snapshot-native`, ...) it is
+copied into the themes directory (`sensorpanel theme path`); a theme that is
+already installed is never overwritten. `theme list` shows bundled themes that
+are not installed yet, so a fresh install needs no extra step:
+
+```bash
+sensorpanel theme list
+sensorpanel theme select trofeo
+sensorpanel run --orientation 90 --renderer native
+```
+
+Both are native themes for the 1920x462 Trofeo panel in portrait orientation
+(462x1920 canvas, so use `--orientation 90`). `trofeo` also ships a web build.
+The `neonpulse` theme in the repository is not bundled: it is a web theme whose
+`dist/` is gitignored, so it needs `npm install && npm run build` in
+`themes/neonpulse`.
+
+Trofeo's looping video background is not part of the repository (the frames are
+gitignored). Without them the theme logs one warning and renders its plain
+dark background, which is what the screenshot above shows. Add your own frames
+with Management Studio or by placing `frame_%04d.jpg` files in the theme's
+`assets/background/` directory.
 
 ### Panel Control
 
@@ -239,6 +294,9 @@ sensorpanel panel brightness 5 # Set brightness (0-7)
 ```bash
 sensorpanel sensor list              # List all registered sensors
 sensorpanel sensor list -a           # List only available sensors on this system
+sensorpanel sensor read              # Read current values from all sensors
+sensorpanel sensor read cpu memory   # Read only some sensors
+sensorpanel sensor read --json       # Output as JSON
 sensorpanel sensor opts              # List available sensor options
 sensorpanel sensor types             # Generate TypeScript types for all sensors
 sensorpanel sensor types -o types.ts # Output to file
@@ -259,6 +317,7 @@ sensorpanel service start            # Start the service now
 sensorpanel service stop             # Stop the service
 sensorpanel service status           # Show service status
 sensorpanel service logs             # View service logs
+sensorpanel service logs -n 100      # Show the last 100 lines
 sensorpanel service logs -f          # Follow logs in real-time
 ```
 
@@ -280,8 +339,10 @@ sensorpanel benchmark --native-theme trofeo --orientation 90 --duration 30s # Me
 sensorpanel benchmark --native-theme trofeo --orientation 90 --mode idle --duration 60s
 sensorpanel benchmark --native-theme trofeo --orientation 90 --json
 sensorpanel benchmark --native-theme trofeo --cpu-profile /tmp/sensorpanel.cpu
+sensorpanel prune --dry-run    # Show what would be removed
 sensorpanel prune              # Remove config and cache (keeps themes)
 sensorpanel prune --all        # Also remove themes
+sensorpanel completion bash    # Shell completion script (bash, zsh, fish, powershell)
 ```
 
 ### Rendering performance
@@ -326,18 +387,24 @@ Compressed source frames, decoded buffers, JPEG encoder state, LY packets, and
 ACK buffers are reused. Linux builds use libjpeg-turbo when compiled with
 `-tags turbojpeg`.
 
-For the Trofeo display, use the included theme. It includes both a web theme and
-a native JSON theme. The default `auto` renderer selects native mode to avoid
-running Chrome:
+For the Trofeo display, use the bundled `trofeo` theme. It includes both a web
+theme and a native JSON theme. The default `auto` renderer selects native mode
+to avoid running Chrome:
 
 ```bash
 sensorpanel theme select trofeo
 sensorpanel run --orientation 90 --renderer native
-# Balanced video profile is 8 FPS; temporary overrides are available:
+# Temporary overrides are available:
 sensorpanel run --orientation 90 --renderer native --target-fps 12 --jpeg-quality 80
 ```
 
-The included `caelestia` theme can follow Caelestia Shell's current Material
+The `balanced` performance profile defaults to 8 FPS and JPEG quality 78 (`power-saver`
+is 6 FPS, `smooth` 12 FPS); a theme may override these. The bundled Trofeo theme
+sets `active_fps: 24` and quality 68 for its video background. The panel itself
+tops out at about 24 FPS: its firmware acknowledges frames roughly every 41 ms
+regardless of JPEG size, so higher targets only waste CPU.
+
+The bundled `caelestia` theme can follow Caelestia Shell's current Material
 palette and wallpaper. Its palette map assigns every theme colour to a
 Caelestia scheme role, including translucent surfaces. Run the sync directly,
 or use it as Caelestia CLI's wallpaper and theme post-hook:
@@ -352,7 +419,7 @@ native renderer through the local Management Studio API. An already matching
 theme is left untouched, and an unavailable API falls back to restarting the
 active systemd user service.
 
-The included Trofeo theme adapts to desktop activity on Linux: it uses 24 FPS
+The bundled Trofeo theme adapts to desktop activity on Linux: it uses 24 FPS
 while you are active, then changes to a monochrome, video-free dashboard after
 20 seconds of inactivity. The monochrome frame is redrawn only when a displayed
 value or the minute changes, while its cached pixels are resent once per second
@@ -360,15 +427,17 @@ to prevent the panel firmware from restoring the Thermalright splash screen.
 One epoll watcher reads meaningful keyboard/mouse events and falls back to the
 active cadence when the user cannot read `/dev/input`.
 
-Static native scenes are automatically capped to the sensor sampling cadence.
+The native renderer also caches static V2 layers (see
+[Native renderer performance](docs/performance.md)). Static native scenes are automatically capped to the sensor sampling cadence.
 They are not repeatedly rendered at animation FPS when their pixels have not
 changed.
 
 Sensor collection is also adaptive. CPU/GPU/network values update once per
 second while active and every five seconds while idle; disk, motherboard, and
 DIMM values use slower cadences. Hardware discovery and static sysfs metadata
-are cached. NVIDIA data uses NVML directly when available and starts
-`nvidia-smi` only as a fallback.
+are cached. NVIDIA data uses NVML directly (loaded at runtime with `dlopen`, so no CUDA
+install is required to build) when available and starts `nvidia-smi` only as a
+fallback.
 
 On Arch Linux, install `libjpeg-turbo` and build the accelerated binary with:
 
@@ -409,12 +478,17 @@ SensorPanel uses a modular sensor provider system. Each sensor is a Go provider 
 
 | Sensor | Platforms | Description |
 |--------|-----------|-------------|
-| `cpu` | Linux | CPU load, temperature, frequency |
-| `memory` | Linux | RAM usage |
+| `cpu` | Linux, macOS, Windows | CPU load, temperature, frequency |
+| `memory` | Linux, macOS, Windows | RAM usage |
 | `disk` | Linux, macOS, Windows | Disk usage per mount point |
-| `network` | Linux | Network interface statistics |
-| `nvidia_gpu` | Linux | NVIDIA GPU via nvidia-smi |
+| `network` | Linux, macOS, Windows | Network interface throughput |
+| `hostname` | Linux, macOS, Windows | System hostname |
+| `motherboard` | Linux | Fan speeds, CPU voltage, DIMM temperatures (hwmon) |
+| `nvidia_gpu` | Linux | NVIDIA GPU via NVML, with an `nvidia-smi` fallback |
 | `amd_gpu` | Linux | AMD GPU via sysfs |
+
+Run `sensorpanel sensor list -a` to see which are available on your machine and
+`sensorpanel sensor read` to see their current values.
 
 ### Create a Custom Sensor
 
@@ -455,7 +529,7 @@ After adding or modifying sensors, regenerate the TypeScript types for themes:
 
 ## Theme Development
 
-Themes are React + TypeScript applications that receive sensor data via WebSocket. A bundled SDK provides React hooks for easy integration.
+Web themes are React + TypeScript applications that receive sensor data via WebSocket. A bundled SDK provides React hooks for easy integration. (Native themes are JSON files, see [docs/creating-themes.md](docs/creating-themes.md).)
 
 ### Create a theme
 
@@ -483,7 +557,7 @@ sensorpanel theme dev my-theme --opt disk.mounts=/ --opt network.interface=eth*
 ### Using the SDK
 
 ```tsx
-import { useSensorData, useConnectionStatus, formatRate } from "../lib/sensorpanel";
+import { useSensorData, useConnectionStatus } from "../lib/sensorpanel";
 
 function App() {
   const data = useSensorData();
@@ -493,11 +567,14 @@ function App() {
     return <div>Connecting...</div>;
   }
 
+  const gpu = data.nvidiaGpu ?? data.amdGpu;
+
   return (
     <div>
-      <p>CPU: {data.cpu.load.toFixed(0)}%</p>
-      <p>GPU: {data.gpu.temperature?.toFixed(0) ?? "--"}°C</p>
-      <p>RAM: {data.memory.percent.toFixed(0)}%</p>
+      <p>CPU: {data.cpu?.load.toFixed(0)}%</p>
+      <p>GPU: {gpu?.temperature?.toFixed(0) ?? "--"}°C</p>
+      <p>RAM: {data.memory?.percent.toFixed(0)}%</p>
+      <p>Host: {data.hostname?.hostname}</p>
     </div>
   );
 }
@@ -521,7 +598,7 @@ See [docs/creating-themes.md](docs/creating-themes.md) for the full guide.
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    sensorpanel.url = "github:alperen/sensorpanel";
+    sensorpanel.url = "github:oae/sensorpanel";
   };
 
   outputs = { self, nixpkgs, sensorpanel, ... }: {
@@ -546,19 +623,33 @@ See [docs/creating-themes.md](docs/creating-themes.md) for the full guide.
 
 ### Module options
 
+All options live under `services.sensorpanel`:
+
 ```nix
 services.sensorpanel = {
   enable = true;
-  interval = 1.0;        # Update interval in seconds
-  brightness = 7;        # Backlight brightness (0-7)
-  theme = null;          # Theme name or null for built-in
-  renderer = "auto";     # auto, native, or chrome
-  sensorOptions = {      # Sensor-specific options
-    "disk.mounts" = [ "/" "/home" ];
-    "network.interface" = "eth*";
-  };
-  user = "sensorpanel";  # Service user
-  group = "sensorpanel"; # Service group (for USB access)
+  package = ...;          # Defaults to this flake's sensorpanel package
+  interval = 1.0;         # Update interval in seconds
+  brightness = 7;         # Backlight brightness (0-7)
+  theme = null;           # Theme name or null for the built-in renderer
+  renderer = "auto";      # auto, native, or chrome
+  orientation = null;     # null (use the saved config, default 0) or 0, 90, 180, 270
+  extraArgs = [ ];        # Extra arguments appended to `sensorpanel run`
+  diskMounts = [ "/" ];   # Disk mount points to monitor
+  user = "sensorpanel";   # Service user
+  group = "sensorpanel";  # Service group (for USB access)
+};
+```
+
+For example, to drive a Trofeo panel in portrait orientation with an extra
+sensor option:
+
+```nix
+services.sensorpanel = {
+  enable = true;
+  renderer = "native";
+  orientation = 90;
+  extraArgs = [ "--opt" "network.interface=eth*" ];
 };
 ```
 
@@ -578,18 +669,28 @@ Each USB display is supported via a device profile that implements:
 
 ```go
 type DeviceProfile interface {
-    ID() string                           // "qtkeji", "my-device"
-    Name() string                         // Human-readable name
-    Matches(vid, pid uint16) bool         // USB device matching
-    Width() int                           // Display width
-    Height() int                          // Display height
-    ColorFormat() ColorFormat             // RGB565 or RGB888
-    ByteOrder() ByteOrder                 // BigEndian or LittleEndian
-    BlitCommand(x, y, w, h, len int) []byte  // Build display command
-    BacklightCommand(level int) []byte    // Build backlight command
-    ConvertImage(img image.Image) []byte  // Convert to device format
+    ID() string                              // "qtkeji", "my-device"
+    Name() string                            // Human-readable name
+    Description() string
+    Matches(vendorID, productID uint16) bool // USB device matching
+    VendorIDs() []uint16
+    ProductIDs() []uint16
+    Width() int                              // Display width
+    Height() int                             // Display height
+    ColorFormat() ColorFormat                // RGB565 or RGB888
+    ByteOrder() ByteOrder                    // BigEndian or LittleEndian
+    BufferSize() int                         // Frame buffer size in bytes
+    MaxBrightness() int                      // 0 = no backlight control
+    ProtocolType() ProtocolType              // e.g. SCSI vendor or LY bulk
+    BlitCommand(x, y, w, h, dataLen int) []byte
+    BacklightCommand(level int) []byte
+    ParseResponse(data []byte) error
+    ConvertImage(img image.Image) []byte     // Convert to device format
 }
 ```
+
+The full interface is in `pkg/device/profile.go`. Profiles are registered in
+`pkg/device/registry.go`; a device with no matching profile gets a generic one.
 
 ### Sensor Sources (Linux)
 
@@ -598,11 +699,13 @@ type DeviceProfile interface {
 | CPU Load | `/proc/stat` |
 | CPU Temp | `/sys/class/hwmon/*/temp*_input` |
 | CPU Freq | `/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq` |
-| GPU (NVIDIA) | `nvidia-smi` |
+| GPU (NVIDIA) | NVML (`libnvidia-ml`, loaded at runtime), `nvidia-smi` as fallback |
 | GPU (AMD) | `/sys/class/drm/card*/device/` |
 | RAM | `/proc/meminfo` |
 | Disk | `syscall.Statfs` |
 | Network | `/proc/net/dev` |
+| Motherboard | hwmon (`/sys/class/hwmon/`): fan, voltage, and DIMM temperature inputs |
+| Hostname | `os.Hostname()` |
 
 ## Troubleshooting
 
@@ -650,7 +753,8 @@ ls ~/.local/share/sensorpanel/themes/my-theme/dist/
 ### No GPU stats
 
 ```bash
-# NVIDIA: Check nvidia-smi works
+# NVIDIA: the driver's NVML library (libnvidia-ml.so.1) must be loadable;
+# nvidia-smi is used as a fallback. Check that it works
 nvidia-smi
 
 # AMD: Check sysfs
@@ -684,7 +788,7 @@ mage devTheme        # Build and start theme dev mode
 
 ## Testing
 
-SensorPanel has comprehensive unit tests with good coverage across all core packages.
+SensorPanel has unit tests across its core packages.
 
 ### Running Tests
 
@@ -704,19 +808,7 @@ go tool cover -func=coverage.out    # Summary by function
 go tool cover -html=coverage.out    # Interactive HTML report
 ```
 
-### Coverage by Package
-
-| Package | Coverage | Description |
-|---------|----------|-------------|
-| `pkg/device` | ~99% | Device profiles and registry |
-| `pkg/server` | ~95% | WebSocket server for themes |
-| `pkg/paths` | ~77% | XDG directory handling |
-| `pkg/sensors` | ~57% | System sensor collection |
-| `pkg/panel` | ~50% | USB panel protocol (hardware-dependent) |
-| `pkg/config` | ~40% | Configuration and device discovery |
-| `pkg/theme` | ~34% | Theme management and building |
-
-Some packages have lower coverage because they interact with hardware (USB devices), external processes (Chromium), or the filesystem in ways that are difficult to test in isolation.
+`coverage.out` is gitignored.
 
 ## Contributing
 

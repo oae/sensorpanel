@@ -92,7 +92,9 @@ theme, JPEG quality 68) were:
 | Active | 34.8% CPU | 9.44% CPU | 24.00 |
 | Idle | 4.43% CPU | 0.45% CPU | 1.00 |
 
-These percentages represent one logical CPU core. Exact values vary by CPU,
+The Trofeo panel itself caps out at about 24 FPS: its firmware acknowledges each
+frame roughly every 41 ms regardless of JPEG size, so targets above 24 FPS
+cannot be delivered. These percentages represent one logical CPU core. Exact values vary by CPU,
 animation complexity, JPEG quality, and USB controller.
 
 ## Linux input hotplug and USB KVMs

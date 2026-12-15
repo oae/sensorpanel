@@ -5,13 +5,13 @@ Thank you for your interest in contributing!
 ## Development Setup
 
 1. Prerequisites:
-   - Go 1.21+
+   - Go 1.24+
    - Node.js 18+ (for theme development)
    - libusb (Linux: `libusb-1.0-0-dev`, macOS: `brew install libusb`)
 
 2. Clone and build:
    ```bash
-   git clone https://github.com/alperen/sensorpanel.git
+   git clone https://github.com/oae/sensorpanel.git
    cd sensorpanel
    go build .
    ```
@@ -83,8 +83,8 @@ This will prompt you for device information and generate a skeleton profile.
 
 ## Pull Request Guidelines
 
-1. Create a feature branch from `main`
-2. Make your changes with clear commit messages
+1. Create a feature branch from `master`
+2. Make your changes with clear [Conventional Commits](https://www.conventionalcommits.org/) messages (`feat:`, `fix:`, `docs:`, ...); release notes are generated from them
 3. Run checks: `mage check` or:
    ```bash
    go vet ./...

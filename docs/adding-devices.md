@@ -117,8 +117,7 @@ Some devices use simpler bulk transfers:
 1. Fork the repository
 2. Add your profile in `pkg/device/`
 3. Register it in `pkg/device/registry.go`
-4. Add yourself to CONTRIBUTORS.md
-5. Submit a pull request with:
+4. Submit a pull request with:
    - Device name and manufacturer
    - Link to purchase (if available)
    - Brief description of protocol
