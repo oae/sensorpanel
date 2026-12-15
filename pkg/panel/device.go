@@ -855,6 +855,50 @@ func (d *Device) DisplayWireImageTimed(img *image.RGBA) (DisplayMetrics, error) 
 	return transport, err
 }
 
+// JPEGOptions returns the quality and encoder backend used for LY frames.
+func (d *Device) JPEGOptions() (quality int, encoder string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	quality, encoder = d.jpegQuality, d.jpegEncoder
+	if quality == 0 {
+		quality = 80
+	}
+	if encoder == "" {
+		encoder = "auto"
+	}
+	return quality, encoder
+}
+
+// EncodeWireImage returns the JPEG DisplayWireImage would send for img. The
+// slice is valid until the next frame is encoded.
+func (d *Device) EncodeWireImage(img *image.RGBA) ([]byte, error) {
+	quality, backend := d.JPEGOptions()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	codec, err := d.lyEncoderFor(d.Profile.Width(), d.Profile.Height(), quality, backend)
+	if err != nil {
+		return nil, err
+	}
+	return codec.Encode(img)
+}
+
+// DisplayWireJPEGTimed sends a frame that is already a JPEG in the LY panel's
+// physical orientation and size, as DisplayWireImageTimed would encode it.
+func (d *Device) DisplayWireJPEGTimed(payload []byte) (DisplayMetrics, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.device == nil {
+		return DisplayMetrics{}, ErrDeviceNotOpen
+	}
+	if d.Profile.ProtocolType() != device.ProtocolLYBulk {
+		return DisplayMetrics{}, errors.New("wire-oriented images are supported only by LY bulk displays")
+	}
+	if len(payload) == 0 {
+		return DisplayMetrics{}, errors.New("wire JPEG is empty")
+	}
+	return d.lySendTimed(payload)
+}
+
 // DisplayRegion sends packed pixel data to a rectangular display region.
 // The buffer must contain exactly w*h pixels in row-major order using the
 // device profile's native color format and byte order.

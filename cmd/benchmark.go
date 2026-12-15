@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -44,6 +45,10 @@ frames over USB bulk transfers.`,
 		jsonOutput, _ := cmd.Flags().GetBool("json")
 		cpuProfile, _ := cmd.Flags().GetString("cpu-profile")
 		heapProfile, _ := cmd.Flags().GetString("heap-profile")
+		live, _ := cmd.Flags().GetBool("live")
+		frameCache, _ := cmd.Flags().GetBool("frame-cache")
+		verifyFrames, _ := cmd.Flags().GetBool("verify-frames")
+		runFrameCache = frameCache
 
 		dev, err := openConfiguredDevice()
 		if err != nil {
@@ -69,6 +74,8 @@ frames over USB bulk transfers.`,
 				JSON:             jsonOutput,
 				CPUProfile:       cpuProfile,
 				HeapProfile:      heapProfile,
+				Live:             live,
+				VerifyFrames:     verifyFrames,
 			})
 		}
 		if animation {
@@ -196,6 +203,9 @@ func init() {
 	benchmarkCmd.Flags().Bool("json", false, "Print native benchmark results as JSON")
 	benchmarkCmd.Flags().String("cpu-profile", "", "Write a Go CPU profile during the native benchmark")
 	benchmarkCmd.Flags().String("heap-profile", "", "Write a Go heap profile after the native benchmark")
+	benchmarkCmd.Flags().Bool("frame-cache", true, "Use the frame cache for animated native frames, as the run command does")
+	benchmarkCmd.Flags().Bool("verify-frames", false, "Check every frame-cache frame against the plain path's JPEG (costs the CPU the cache saves)")
+	benchmarkCmd.Flags().Bool("live", false, "Benchmark the native theme with the dashboard's saved chart history and external data")
 }
 
 type nativeBenchmarkOptions struct {
@@ -206,6 +216,8 @@ type nativeBenchmarkOptions struct {
 	JSON             bool
 	CPUProfile       string
 	HeapProfile      string
+	Live             bool // use the dashboard's saved chart history and external data
+	VerifyFrames     bool // compare every frame-cache frame with the plain path's JPEG
 }
 
 func runNativeThemeBenchmark(dev *panel.Device, themeName string, options nativeBenchmarkOptions) error {
@@ -267,9 +279,24 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	collector.CollectAll()
 	// Idle layouts bind to the activity provider, so benchmark them as the
 	// run loop would show them.
+	externalStore := external.New()
+	if options.Live {
+		// Read copies, as the snapshot command does, so that the benchmark
+		// draws what the dashboard draws without writing its state.
+		if externalStore, err = readSavedExternal(time.Now()); err != nil {
+			return err
+		}
+		externalStore.SetClock(time.Now)
+		if path := historyPath(t.Name); path != "" {
+			if err := render.LoadHistory(path, time.Now()); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
+	}
 	state := &themeFrameState{
-		provideActivity: true, external: external.New(),
-		activity: activityInfo{Idle: options.Mode == "idle", Since: time.Now()},
+		provideActivity: true, external: externalStore,
+		activity:     activityInfo{Idle: options.Mode == "idle", Since: time.Now()},
+		verifyFrames: options.VerifyFrames,
 	}
 	frames := 0
 	attempts := 0
@@ -349,6 +376,17 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 		fmt.Printf("  %-10s %.3fms avg, %.3fms p95\n", name, stage.AverageMS, stage.P95MS)
 	}
 	fmt.Printf("JPEG:        %s/%d\n", effectiveJPEG, nativeTheme.Performance.JPEGQuality)
+	if state.frameCache != nil {
+		stats := state.frameCache.Stats()
+		fmt.Printf("Frame cache: %d frames, %.0f MCUs a frame, %d produced whole (background is the cache's whole cost)\n",
+			stats.Frames, float64(stats.MCUs)/float64(max(stats.Frames, 1)), stats.FullFrames)
+	}
+	if options.VerifyFrames {
+		fmt.Printf("Verified:    %d cached frames against the plain path, %d differ\n", state.verified, state.mismatched)
+		if state.mismatched > 0 {
+			return fmt.Errorf("%d cached frames differ from the plain path", state.mismatched)
+		}
+	}
 	return nil
 }
 

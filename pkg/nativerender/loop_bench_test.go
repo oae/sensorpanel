@@ -277,6 +277,79 @@ func BenchmarkLoopFrame(b *testing.B) {
 	}
 }
 
+// loopBenchLiveData is loopBenchData with the numbers a real machine changes
+// every second: loads, temperatures, power and network rates.
+func loopBenchLiveData(second int) map[string]interface{} {
+	data := make(map[string]interface{}, len(loopBenchData))
+	for key, value := range loopBenchData {
+		data[key] = value
+	}
+	wave := func(period, low, span int) float64 {
+		return float64(low + (second*7+second/period)%span)
+	}
+	data["cpu"] = map[string]interface{}{"name": "CPU", "load": wave(3, 4, 23), "temperature": wave(5, 48, 9), "frequency": 4800.0, "fan_speed": 1200.0}
+	data["nvidia_gpu"] = map[string]interface{}{"name": "GPU", "load": wave(4, 2, 11), "temperature": wave(9, 44, 5), "power": wave(2, 40, 37), "memory_used": 2558.0 + wave(2, 0, 90), "memory_total": 24564.0}
+	data["network"] = map[string]interface{}{"_items": []interface{}{map[string]interface{}{"interface": "e", "rx_rate": 1e3 * wave(1, 10, 977), "tx_rate": 1e3 * wave(1, 3, 211)}}}
+	return data
+}
+
+// benchmarkLoopPresented is one frame of the active loop from sensor data to
+// the JPEG that goes to the panel, with the numbers on the dashboard changing
+// once a second: through the frame cache, or the plain way (decode,
+// composite, encode). ns/op * 24 / 1e9 is the share of one core at 24 fps.
+func benchmarkLoopPresented(b *testing.B, cached bool) {
+	start := time.Now()
+	for name, r := range loopBenchRenderers(b) {
+		prime(r, start)
+		canvas := image.NewRGBA(image.Rect(0, 0, r.OutputWidth(), r.OutputHeight()))
+		overlay := image.NewRGBA(canvas.Rect)
+		encoder, err := jpegcodec.NewEncoder(jpegcodec.Config{Width: r.OutputWidth(), Height: r.OutputHeight(), Quality: 80, Backend: "auto"})
+		if err != nil {
+			b.Fatal(err)
+		}
+		cache, err := r.NewFrameCache(80, "auto")
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(name, func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				now := start.Add(time.Duration(i) * time.Second / loopFPS)
+				if i%loopFPS == 0 {
+					data := loopBenchLiveData(i / loopFPS)
+					r.RecordSnapshot(data, now)
+					r.RenderOutputOverlayInto(overlay, data, now)
+					if cached {
+						if err := cache.SetOverlay(overlay); err != nil {
+							b.Fatal(err)
+						}
+					}
+				}
+				if cached {
+					if _, err := cache.Encode(now); err != nil {
+						b.Fatal(err)
+					}
+					continue
+				}
+				r.RenderBackgroundInto(canvas, now)
+				r.Composite(canvas, overlay)
+				if _, err := encoder.Encode(canvas); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if cached {
+				stats := cache.Stats()
+				b.ReportMetric(float64(stats.MCUs)/float64(stats.Frames), "MCUs/frame")
+			}
+		})
+		_ = encoder.Close()
+		_ = cache.Close()
+	}
+}
+
+func BenchmarkLoopPresentedPlain(b *testing.B)  { benchmarkLoopPresented(b, false) }
+func BenchmarkLoopPresentedCached(b *testing.B) { benchmarkLoopPresented(b, true) }
+
 // BenchmarkLoopIdle is the cost of drawing the idle layout once.
 func BenchmarkLoopIdle(b *testing.B) {
 	for name, r := range loopBenchRenderers(b) {

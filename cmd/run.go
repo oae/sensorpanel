@@ -2,8 +2,10 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"os"
@@ -49,6 +51,7 @@ var (
 	runJPEGEncoder    string
 	runManagement     bool
 	runManagementAddr string
+	runFrameCache     bool
 )
 
 const nativeIdleKeepaliveWindow = 750 * time.Millisecond
@@ -118,6 +121,7 @@ func init() {
 	runCmd.Flags().StringVar(&runJPEGEncoder, "jpeg-encoder", "auto", "LY JPEG encoder: auto, stdlib, or turbo")
 	runCmd.Flags().BoolVar(&runManagement, "management", true, "Serve the local management Studio")
 	runCmd.Flags().StringVar(&runManagementAddr, "management-address", "", "Management Studio address (localhost only)")
+	runCmd.Flags().BoolVar(&runFrameCache, "frame-cache", true, "Build animated native frames from the previous loop's JPEG data (same output, less CPU)")
 }
 
 func runDashboard(cmd *cobra.Command, args []string) error {
@@ -1062,6 +1066,16 @@ type themeFrameState struct {
 	forceDisplay      bool
 	lastTiming        nativeFrameTiming
 
+	// frameCache builds animated frames from the previous loop's JPEGs (see
+	// nativerender.FrameCache). verifyFrames makes every cached frame be
+	// checked against the plain path.
+	frameCache        *nativerender.FrameCache
+	frameCacheTried   bool
+	frameCacheOverlay bool // the cache has the current overlay
+	verifyFrames      bool
+	verified          uint64
+	mismatched        uint64
+
 	// Providers added to the sensor data: pushed external data, and the
 	// desktop activity when provideActivity is set.
 	external        *external.Store
@@ -1073,6 +1087,7 @@ type themeFrameState struct {
 }
 
 type nativeFrameTiming struct {
+	Cached     bool // the frame came from the frame cache; Background is its whole cost
 	Sensor     time.Duration
 	Overlay    time.Duration
 	Background time.Duration
@@ -1215,6 +1230,20 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 		render.RenderOutputOverlayInto(state.overlay, state.data, now)
 		timing.Overlay = time.Since(started)
 		state.overlaySignature = signature
+		state.frameCacheOverlay = false
+	}
+
+	if payload := state.cachedFrame(dev, render, now, &timing); payload != nil {
+		display, err := dev.DisplayWireJPEGTimed(payload)
+		timing.Display = display
+		timing.Total = time.Since(totalStarted)
+		state.lastTiming = timing
+		if err != nil {
+			return false, fmt.Errorf("display failed: %w", err)
+		}
+		state.forceDisplay = false
+		*frameCount++
+		return true, nil
 	}
 
 	if state.canvas == nil {
@@ -1239,6 +1268,70 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 	state.forceDisplay = false
 	*frameCount++
 	return true, nil
+}
+
+// cachedFrame returns the JPEG of the animated frame for now from the frame
+// cache, or nil when the frame has to be produced the plain way: the theme or
+// the panel does not allow caching, or most of the overlay keeps changing.
+func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerender.Renderer, now time.Time, timing *nativeFrameTiming) []byte {
+	if !state.frameCacheTried {
+		state.frameCacheTried = true
+		if runFrameCache && render.WireOutput() && dev.Profile.ProtocolType() == device.ProtocolLYBulk {
+			quality, encoder := dev.JPEGOptions()
+			cache, err := render.NewFrameCache(quality, encoder)
+			if err == nil {
+				state.frameCache = cache
+			} else if !errors.Is(err, nativerender.ErrNoFrameCache) {
+				fmt.Printf("Warning: frame cache unavailable: %v\n", err)
+			}
+		}
+	}
+	cache := state.frameCache
+	if cache == nil {
+		return nil
+	}
+	started := time.Now()
+	if !state.frameCacheOverlay {
+		if err := cache.SetOverlay(state.overlay); err != nil {
+			state.dropFrameCache(err)
+			return nil
+		}
+		state.frameCacheOverlay = true
+	}
+	if !cache.Worthwhile() {
+		return nil
+	}
+	payload, err := cache.Encode(now)
+	if err != nil {
+		state.dropFrameCache(err)
+		return nil
+	}
+	timing.Cached = true
+	timing.Background = time.Since(started)
+	if state.verifyFrames {
+		if state.canvas == nil {
+			state.canvas = image.NewRGBA(image.Rect(0, 0, render.OutputWidth(), render.OutputHeight()))
+		}
+		render.RenderBackgroundInto(state.canvas, now)
+		render.Composite(state.canvas, state.overlay)
+		plain, err := dev.EncodeWireImage(state.canvas)
+		state.verified++
+		if err != nil || !bytes.Equal(plain, payload) {
+			state.mismatched++
+			if state.mismatched <= 5 {
+				fmt.Printf("Frame cache mismatch at verified frame %d (%v)\n", state.verified, err)
+			}
+		}
+	}
+	return payload
+}
+
+// dropFrameCache gives up on the frame cache for this theme; frames are
+// produced the plain way from then on.
+func (state *themeFrameState) dropFrameCache(err error) {
+	fmt.Printf("Warning: frame cache disabled: %v\n", err)
+	_ = state.frameCache.Close()
+	state.frameCache = nil
 }
 
 func displayNativeImage(dev *panel.Device, render *nativerender.Renderer, img *image.RGBA) (panel.DisplayMetrics, error) {

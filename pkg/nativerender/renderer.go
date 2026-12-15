@@ -537,11 +537,16 @@ func (r *Renderer) BackgroundFrameCount() int {
 	return len(r.backgroundPaths)
 }
 
+// backgroundIndex returns the loop frame shown at now.
+func (r *Renderer) backgroundIndex(now time.Time) int {
+	return int(math.Floor(float64(now.UnixMilli())/1000*r.backgroundFPS)) % len(r.backgroundPaths)
+}
+
 func (r *Renderer) drawBackgroundSequence(img *image.RGBA, now time.Time) {
 	if len(r.backgroundPaths) == 0 || r.backgroundFPS <= 0 {
 		return
 	}
-	idx := int(math.Floor(float64(now.UnixMilli())/1000*r.backgroundFPS)) % len(r.backgroundPaths)
+	idx := r.backgroundIndex(now)
 	r.requestPrefetch(idx)
 	opacity := clamp(r.backgroundOpacity, 0, 1)
 	if r.backgroundDecoder != nil && opacity >= 1 {
