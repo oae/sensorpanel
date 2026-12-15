@@ -81,8 +81,8 @@ Available native widgets:
 Bindings support `scale`, `offset`, `min`, `max`, clamping, formatting,
 fallback sensor fields/providers, best-item array selection, dynamic maximums,
 and native unit formatters. Text layers may combine several named bindings.
-History is sampled at sensor cadence and capped at one hour/3600 points per
-binding.
+History is sampled at sensor cadence and capped at three hours (`history_seconds` up to
+10800) and 1800 points per binding; longer windows average samples into buckets.
 
 ## Images, videos, and fonts
 

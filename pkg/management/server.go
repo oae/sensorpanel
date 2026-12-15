@@ -30,6 +30,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/oae/sensorpanel/pkg/config"
 	"github.com/oae/sensorpanel/pkg/device"
+	"github.com/oae/sensorpanel/pkg/external"
 	"github.com/oae/sensorpanel/pkg/nativerender"
 	"github.com/oae/sensorpanel/pkg/paths"
 	"github.com/oae/sensorpanel/pkg/sensors"
@@ -42,10 +43,19 @@ var webFiles embed.FS
 
 const maxUploadBytes = int64(4 << 30)
 
+// maxExternalBytes bounds one external-data push.
+const maxExternalBytes = int64(1 << 20)
+
 // Options supplies runtime dependencies without coupling the package to cmd.
 type Options struct {
-	Address       string
-	Collector     *sensors.Collector
+	Address   string
+	Collector *sensors.Collector
+	// External holds data pushed through /api/v1/external. When nil the
+	// endpoint answers 503 and previews get no "external" provider.
+	External *external.Store
+	// Activity returns the "activity" provider (idle, idle_since, away_for)
+	// that previews bind to; it may be nil.
+	Activity      func() map[string]interface{}
 	ActiveTheme   func() string
 	CurrentConfig func() *config.Config
 	Status        func() any
@@ -131,6 +141,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/status", s.handleStatus)
 	mux.HandleFunc("/api/v1/config", s.handleConfig)
 	mux.HandleFunc("/api/v1/devices", s.handleDevices)
+	mux.HandleFunc("/api/v1/external", s.handleExternal)
 	mux.HandleFunc("/api/v1/sensors/schema", s.handleSensorSchema)
 	mux.HandleFunc("/api/v1/sensors/snapshot", s.handleSensorSnapshot)
 	mux.HandleFunc("/api/v1/themes", s.handleThemes)
@@ -750,11 +761,57 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"logs": string(output)})
 }
 
+// snapshot returns the sensor snapshot plus the "external" and "activity"
+// providers, as the renderer sees them.
 func (s *Server) snapshot() map[string]interface{} {
-	if s.options.Collector == nil {
-		return map[string]interface{}{}
+	result := map[string]interface{}{}
+	if s.options.Collector != nil {
+		result = s.options.Collector.Snapshot()
 	}
-	return s.options.Collector.Snapshot()
+	if s.options.External != nil {
+		provider, _ := s.options.External.Provider(time.Now())
+		result["external"] = provider
+	}
+	if s.options.Activity != nil {
+		result["activity"] = s.options.Activity()
+	}
+	return result
+}
+
+// handleExternal serves pushed data: GET shows the merged state, POST pushes
+// values, events and alerts for one source, DELETE clears a source.
+func (s *Server) handleExternal(w http.ResponseWriter, r *http.Request) {
+	store := s.options.External
+	if store == nil {
+		writeError(w, http.StatusServiceUnavailable, fmt.Errorf("external data is not available"))
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, store.State())
+	case http.MethodPost:
+		var push external.Push
+		decoder := json.NewDecoder(io.LimitReader(r.Body, maxExternalBytes))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&push); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if err := store.Push(push); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "source": push.Source})
+	case http.MethodDelete:
+		name := r.URL.Query().Get("source")
+		if name == "" {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("source is required"))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"source": name, "cleared": store.Clear(name)})
+	default:
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
 }
 
 func (s *Server) themeForRequest(r *http.Request) (string, *theme.Theme, error) {

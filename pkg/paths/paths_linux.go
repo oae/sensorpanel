@@ -51,3 +51,18 @@ func CacheDir() (string, error) {
 
 	return filepath.Join(home, ".cache", appName), nil
 }
+
+// StateDir returns the XDG state directory for sensorpanel.
+// Default: ~/.local/state/sensorpanel/
+func StateDir() (string, error) {
+	if xdgState := os.Getenv("XDG_STATE_HOME"); xdgState != "" {
+		return filepath.Join(xdgState, appName), nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+
+	return filepath.Join(home, ".local", "state", appName), nil
+}

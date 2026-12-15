@@ -22,6 +22,7 @@ import (
 	"github.com/oae/sensorpanel/pkg/browser"
 	"github.com/oae/sensorpanel/pkg/config"
 	"github.com/oae/sensorpanel/pkg/device"
+	"github.com/oae/sensorpanel/pkg/external"
 	"github.com/oae/sensorpanel/pkg/management"
 	"github.com/oae/sensorpanel/pkg/music"
 	"github.com/oae/sensorpanel/pkg/nativerender"
@@ -580,6 +581,7 @@ type nativeRuntime struct {
 	idleTimeout   time.Duration
 	jpegQuality   int
 	effectiveJPEG string
+	historyPath   string
 }
 
 func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error) {
@@ -615,6 +617,13 @@ func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error
 	if err := render.LoadAssets(t.Path); err != nil {
 		_ = render.Close()
 		return nil, fmt.Errorf("load native assets: %w", err)
+	}
+
+	runtimeHistoryPath := historyPath(t.Name)
+	if runtimeHistoryPath != "" {
+		if err := render.LoadHistory(runtimeHistoryPath, time.Now()); err != nil {
+			fmt.Printf("Warning: ignoring saved chart history: %v\n", err)
+		}
 	}
 
 	targetFPS := render.PreferredFPS()
@@ -692,6 +701,7 @@ func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error
 		idleTimeout:   idleTimeout,
 		jpegQuality:   jpegQuality,
 		effectiveJPEG: effectiveJPEG,
+		historyPath:   runtimeHistoryPath,
 	}, nil
 }
 
@@ -717,8 +727,14 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 	if err != nil {
 		return err
 	}
-	defer func() { runtimeState.Close() }()
+	defer func() {
+		runtimeState.saveHistory(time.Now())
+		runtimeState.Close()
+	}()
 	render := runtimeState.renderer
+	externalStore := openExternalStore()
+	var activityState atomic.Value
+	activityState.Store(activityInfo{})
 	activeFPS, idleFPS, idleTimeout := runtimeState.activeFPS, runtimeState.idleFPS, runtimeState.idleTimeout
 
 	fmt.Printf("Using theme: %s (renderer: native)\n", t.Name)
@@ -742,8 +758,12 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 	effectiveConfig.Store(&initialConfig)
 	if runManagement {
 		manager, managerErr := management.New(management.Options{
-			Address:     runManagementAddr,
-			Collector:   collector,
+			Address:   runManagementAddr,
+			Collector: collector,
+			External:  externalStore,
+			Activity: func() map[string]interface{} {
+				return activityState.Load().(activityInfo).provider(time.Now())
+			},
 			ActiveTheme: func() string { return activeThemeName.Load().(string) },
 			CurrentConfig: func() *config.Config {
 				current := effectiveConfig.Load().(*config.Config)
@@ -795,7 +815,8 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 
 	frameCount := 0
 	startTime := time.Now()
-	state := &themeFrameState{forceDisplay: true}
+	state := &themeFrameState{forceDisplay: true, external: externalStore, provideActivity: true}
+	lastHistorySave := time.Now()
 	activityMonitor := activity.New(time.Second)
 	defer activityMonitor.Close()
 	var idleSince time.Time
@@ -837,13 +858,14 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 			nextFrame = time.Now()
 			resetTimer(nextFrame)
 		case request := <-reloadRequests:
+			runtimeState.saveHistory(time.Now())
 			reloaded, reloadErr := loadNativeRuntime(dev, t)
 			if reloadErr == nil {
 				old := runtimeState
 				runtimeState = reloaded
 				render = reloaded.renderer
 				activeFPS, idleFPS, idleTimeout = reloaded.activeFPS, reloaded.idleFPS, reloaded.idleTimeout
-				state = &themeFrameState{forceDisplay: true}
+				state = &themeFrameState{forceDisplay: true, external: externalStore, provideActivity: true}
 				nextFrame = time.Now()
 				old.Close()
 				fmt.Printf("Native theme reloaded from Studio (active %.1f, idle %.1f FPS)\n", activeFPS, idleFPS)
@@ -876,6 +898,7 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 				applyErr = dev.SetOrientation(request.config.Orientation)
 			}
 			if applyErr == nil && needsReload {
+				runtimeState.saveHistory(time.Now())
 				reloaded, reloadErr := loadNativeRuntime(dev, targetTheme)
 				applyErr = reloadErr
 				if reloadErr == nil {
@@ -883,7 +906,7 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 					runtimeState = reloaded
 					render = reloaded.renderer
 					activeFPS, idleFPS, idleTimeout = reloaded.activeFPS, reloaded.idleFPS, reloaded.idleTimeout
-					state = &themeFrameState{forceDisplay: true}
+					state = &themeFrameState{forceDisplay: true, external: externalStore, provideActivity: true}
 					t = targetTheme
 					activeThemeName.Store(t.Name)
 					old.Close()
@@ -944,8 +967,14 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 			state.forceDisplay = true
 			fmt.Printf("Native performance mode: %s (%.1f FPS)\n", mode, fps)
 		}
+		state.activity = activityInfo{Idle: currentMode == "idle", Since: idleSince}
+		activityState.Store(state.activity)
 		if _, err := renderNativeThemeFrame(dev, collector, render, state, &frameCount, currentMode == "idle"); err != nil {
 			fmt.Printf("Frame error: %v\n", err)
+		}
+		if finished := time.Now(); finished.Sub(lastHistorySave) >= time.Minute {
+			runtimeState.saveHistory(finished)
+			lastHistorySave = finished
 		}
 		frameDelay := time.Duration(float64(time.Second) / fps)
 		nextFrame = nextFrame.Add(frameDelay)
@@ -1032,6 +1061,15 @@ type themeFrameState struct {
 	idleMode          bool
 	forceDisplay      bool
 	lastTiming        nativeFrameTiming
+
+	// Providers added to the sensor data: pushed external data, and the
+	// desktop activity when provideActivity is set.
+	external        *external.Store
+	provideActivity bool
+	activity        activityInfo
+	merged          map[string]interface{}
+	externalVersion uint64
+	activityKey     activityKey
 }
 
 type nativeFrameTiming struct {
@@ -1114,13 +1152,16 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 	}
 	started := time.Now()
 	var collected bool
-	state.data, collected = collector.CollectScheduled(now, idleMode)
+	var sensorData map[string]interface{}
+	sensorData, collected = collector.CollectScheduled(now, idleMode)
+	var providersChanged bool
+	state.data, providersChanged = state.withProviders(sensorData, now)
 	timing.Sensor = time.Since(started)
 	if collected {
 		render.RecordSnapshot(state.data, now)
 	}
 	minuteKey := now.YearDay()*24*60 + now.Hour()*60 + now.Minute()
-	if collected || state.viewSignature == "" || state.signatureMinute != minuteKey {
+	if collected || providersChanged || state.viewSignature == "" || state.signatureMinute != minuteKey {
 		state.viewSignature = render.ViewSignature(state.data, now)
 		state.signatureMinute = minuteKey
 	}
@@ -1135,7 +1176,11 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 		}
 		if state.lowPowerSignature != signature {
 			started = time.Now()
-			render.RenderLowPowerInto(state.lowPower, state.data, now)
+			if render.HasIdleLayout() {
+				render.RenderIdleInto(state.lowPower, state.data, now)
+			} else {
+				render.RenderLowPowerInto(state.lowPower, state.data, now)
+			}
 			timing.Overlay = time.Since(started)
 			state.lowPowerSignature = signature
 			changed = true

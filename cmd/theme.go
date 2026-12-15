@@ -253,13 +253,26 @@ var themePathCmd = &cobra.Command{
 	},
 }
 
-var themeSnapshotNativeOutput string
+var (
+	themeSnapshotNativeOutput string
+	themeSnapshotOptions      nativeSnapshotOptions
+	themeSnapshotTime         string
+)
 
 var themeSnapshotNativeCmd = &cobra.Command{
 	Use:   "snapshot-native [name]",
 	Short: "Render a native theme snapshot to PNG",
 	Long: `Render one frame of a native theme (native.theme.json) with live sensor
-data to a PNG file, without a display attached. Defaults to the selected theme.`,
+data to a PNG file, without a display attached. Defaults to the selected theme.
+
+To check a theme without a running dashboard, feed it data:
+  --data file.json      provider data (cpu, nvidia_gpu, ...) to use instead of
+                        the live sensors; may also set "activity" values
+  --external file.json  a document as pushed by 'sensorpanel external push'
+  --idle                draw the idle screen (the theme's "idle" layout, or the
+                        monochrome low-power dashboard)
+  --time RFC3339        the clock of the frame, e.g. 2026-12-15T20:30:00+03:00
+  --demo-history        fill chart history with a made-up curve`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		themeName := ""
@@ -296,10 +309,28 @@ data to a PNG file, without a display attached. Defaults to the selected theme.`
 		if err := render.LoadAssets(t.Path); err != nil {
 			fmt.Printf("Warning: failed to load native assets: %v\n", err)
 		}
-		collector := sensors.NewCollector(&sensors.Config{})
-		collector.CollectAll()
-		time.Sleep(100 * time.Millisecond)
-		img := render.Render(collector.CollectAll(), time.Now())
+		defer render.Close()
+		options := themeSnapshotOptions
+		options.At = time.Now()
+		if themeSnapshotTime != "" {
+			parsed, err := time.Parse(time.RFC3339, themeSnapshotTime)
+			if err != nil {
+				return fmt.Errorf("--time: %w", err)
+			}
+			options.At = parsed
+		}
+		var live map[string]interface{}
+		if options.DataFn == "" {
+			collector := sensors.NewCollector(&sensors.Config{})
+			collector.CollectAll()
+			time.Sleep(100 * time.Millisecond)
+			live = collector.CollectAll()
+		}
+		data, err := snapshotData(live, options)
+		if err != nil {
+			return err
+		}
+		img := renderNativeSnapshot(render, data, options)
 
 		file, err := os.Create(themeSnapshotNativeOutput)
 		if err != nil {
@@ -636,6 +667,11 @@ func init() {
 	themeDevCmd.Flags().Float64VarP(&themeDevInterval, "interval", "i", 1.0, "Sensor update interval in seconds")
 	themeDevCmd.Flags().StringSliceVarP(&themeDevOpts, "opt", "o", nil, "Sensor options in key=value format (e.g., disk.mounts=/,/home)")
 	themeSnapshotNativeCmd.Flags().StringVarP(&themeSnapshotNativeOutput, "output", "o", "/tmp/sensorpanel-native-snapshot.png", "PNG output path")
+	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.Idle, "idle", false, "Draw the idle screen")
+	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotOptions.ExternalFn, "external", "", "External data document to show (see 'external push')")
+	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotOptions.DataFn, "data", "", "JSON provider data to use instead of the live sensors")
+	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotTime, "time", "", "Clock of the frame as RFC 3339 (default: now)")
+	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.DemoHistory, "demo-history", false, "Fill chart history with a made-up curve")
 
 	themeBrowserCmd.AddCommand(themeBrowserInstallCmd)
 	themeBrowserCmd.AddCommand(themeBrowserStatusCmd)

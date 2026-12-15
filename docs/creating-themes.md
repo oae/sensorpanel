@@ -182,11 +182,72 @@ The `trofeo` background video frames (`assets/background/`) are gitignored and
 not bundled, so a fresh install renders the plain background and logs one
 warning until frames are added.
 
+### Groups, visibility, and idle layout
+
+- `visible_if`: a binding on any widget; the widget draws only when the value
+  is truthy (non-zero number, `true`, or a non-empty string).
+- `groups`: `{ "name": { "visible_if": <binding> } }` at theme level; a widget
+  with `"group": "name"` follows its group's condition. A group needs
+  `visible_if`; an unknown group name is a validation error.
+- `idle`: `{ "background": "<image asset id>", "widgets": [...] }`. When the
+  panel is idle (after `idle_timeout_seconds`) this block is drawn in full
+  colour instead of the monochrome low-power frame. Idle widgets use the same
+  schema as normal ones.
+- `blend_mode`: `"legacy"` (default) or `"accurate"`. Legacy keeps the
+  original compositing of translucent colours, which looks brighter on the
+  transparent overlay; `accurate` blends them correctly. Use `accurate` for new
+  themes.
+
+Widgets with `visible_if` or `group` are never baked into the static layer.
+
+### Bars, text, and charts
+
+- Bar `style`: `segments` (0-200; 0 is a solid bar), `segment_gap` (pixels,
+  at least 0), `direction` (`"right"` default or `"up"`).
+- Text `style`: `shadow_color`, `shadow_dx`, `shadow_dy` (offsets within +-64),
+  `stroke_color`, `stroke_width` (0-8).
+- Charts: `history_seconds` up to 10800 (3 h; default 300). History is stored
+  at most 1800 points per series, averaged into buckets, persisted to
+  `$XDG_STATE_HOME/sensorpanel/history/` every 60 s and on shutdown.
+  `style.time_axis: true` places samples by age and leaves gaps where data is
+  missing; without it samples spread over the width. Charts that only use
+  `series` draw without a main binding.
+- `value` widgets show string bindings as text; `format` may use `{value}` or
+  `%s` for strings. An empty string draws nothing.
+
+### External data and activity
+
+Two extra providers can be bound like sensors.
+
+`external` (fed by `sensorpanel external push` or `POST /api/v1/external`, see
+the README):
+
+| Field | Meaning |
+|-------|---------|
+| any pushed value key | the value as pushed |
+| `alert_count` | number of active alerts |
+| `alert1..3_title`, `_detail`, `_kind` | top three alerts (empty when absent) |
+| `event_count` | number of events |
+| `event1..8_time`, `_text`, `_kind` | newest eight events (`15:04`, or `Mon 15:04` before today) |
+
+`activity`:
+
+| Field | Meaning |
+|-------|---------|
+| `idle` | true once the panel has entered idle mode |
+| `idle_since` | local `15:04` when input stopped |
+| `away_for` | `<1 min`, `45 min`, `2 h`, `3 h 21 min` |
+
+Binding example: `{"provider": "external", "field": "alert1_title"}`.
+
 To preview a native theme without a panel attached, render it to PNG:
 
 ```bash
 sensorpanel theme snapshot-native caelestia -o caelestia.png
 ```
+
+Use `--idle` for the idle layout, `--external push.json` and `--data data.json`
+to inject data, `--time` to fix the clock, and `--demo-history` to fill charts.
 
 ## Using the SDK
 

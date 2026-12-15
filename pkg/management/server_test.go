@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/oae/sensorpanel/pkg/config"
+	"github.com/oae/sensorpanel/pkg/external"
 	"github.com/oae/sensorpanel/pkg/nativerender"
 	"github.com/oae/sensorpanel/pkg/paths"
 	"github.com/oae/sensorpanel/pkg/theme"
@@ -304,5 +305,138 @@ func TestUploadRejectsInvalidImageContent(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("invalid upload left %d files", len(entries))
+	}
+}
+
+func externalTestServer(t *testing.T, store *external.Store) (http.Handler, string) {
+	t.Helper()
+	server, err := New(Options{
+		Address:  "127.0.0.1:0",
+		External: store,
+		Activity: func() map[string]interface{} {
+			return map[string]interface{}{"idle": true, "away_for": "5 min"}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	server.routes(mux)
+	return server.securityHeaders(mux), server.token
+}
+
+func externalCall(handler http.Handler, method, target, body, token string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, "http://127.0.0.1"+target, bytes.NewReader([]byte(body)))
+	request.Host = "127.0.0.1"
+	if token != "" {
+		request.Header.Set("X-SensorPanel-Token", token)
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	return response
+}
+
+func TestExternalEndpointPushShowAndClear(t *testing.T) {
+	store := external.New()
+	handler, token := externalTestServer(t, store)
+	body := `{"source":"feeder","ttl_seconds":120,
+	  "values":{"office_temp":24.1,"agents_text":"1 agent waiting for input","agents_waiting":1},
+	  "events":[{"id":"agent-123","at":"2026-12-15T20:11:00+03:00","text":"Agent finished","kind":"agent"}],
+	  "alerts":[{"id":"charge-car","title":"Charge the car","detail":"26% left","kind":"car","priority":10}]}`
+
+	if response := externalCall(handler, http.MethodPost, "/api/v1/external", body, ""); response.Code != http.StatusForbidden {
+		t.Fatalf("push without a token = %d", response.Code)
+	}
+	if response := externalCall(handler, http.MethodDelete, "/api/v1/external?source=feeder", "", ""); response.Code != http.StatusForbidden {
+		t.Fatalf("delete without a token = %d", response.Code)
+	}
+	if response := externalCall(handler, http.MethodPost, "/api/v1/external", body, token); response.Code != http.StatusOK {
+		t.Fatalf("push = %d %s", response.Code, response.Body.String())
+	}
+
+	response := externalCall(handler, http.MethodGet, "/api/v1/external", "", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("show = %d", response.Code)
+	}
+	var state struct {
+		Values   map[string]interface{}            `json:"values"`
+		Events   []map[string]interface{}          `json:"events"`
+		Alerts   []map[string]interface{}          `json:"alerts"`
+		Sources  map[string]map[string]interface{} `json:"sources"`
+		Provider map[string]interface{}            `json:"provider"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.Values["office_temp"] != 24.1 || len(state.Events) != 1 || state.Events[0]["id"] != "agent-123" ||
+		len(state.Alerts) != 1 || state.Alerts[0]["title"] != "Charge the car" ||
+		state.Sources["feeder"]["ttl_seconds"] != 120.0 || state.Provider["alert_count"] != 1.0 ||
+		state.Provider["alert1_title"] != "Charge the car" {
+		t.Fatalf("state = %s", response.Body.String())
+	}
+
+	if response := externalCall(handler, http.MethodDelete, "/api/v1/external?source=feeder", "", token); response.Code != http.StatusOK ||
+		!bytes.Contains(response.Body.Bytes(), []byte(`"cleared":true`)) {
+		t.Fatalf("delete = %d %s", response.Code, response.Body.String())
+	}
+	if response := externalCall(handler, http.MethodDelete, "/api/v1/external", "", token); response.Code != http.StatusBadRequest {
+		t.Fatalf("delete without a source = %d", response.Code)
+	}
+	if state := store.State(); len(state.Sources) != 0 || len(state.Events) != 0 {
+		t.Fatalf("source not cleared: %+v", state)
+	}
+}
+
+func TestExternalEndpointRejectsBadPushes(t *testing.T) {
+	handler, token := externalTestServer(t, external.New())
+	for name, body := range map[string]string{
+		"not json":      `{`,
+		"unknown field": `{"source":"a","bogus":1}`,
+		"no source":     `{"values":{"x":1}}`,
+		"nested value":  `{"source":"a","values":{"x":{"y":1}}}`,
+		"event no id":   `{"source":"a","events":[{"text":"x"}]}`,
+		"bad time":      `{"source":"a","events":[{"id":"1","at":"yesterday","text":"x"}]}`,
+		"negative ttl":  `{"source":"a","ttl_seconds":-1}`,
+	} {
+		if response := externalCall(handler, http.MethodPost, "/api/v1/external", body, token); response.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400 (%s)", name, response.Code, response.Body.String())
+		}
+	}
+	if response := externalCall(handler, http.MethodPut, "/api/v1/external", "{}", token); response.Code != http.StatusMethodNotAllowed {
+		t.Errorf("PUT = %d", response.Code)
+	}
+}
+
+func TestExternalEndpointNeedsAStore(t *testing.T) {
+	server, err := New(Options{Address: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	server.routes(mux)
+	response := externalCall(server.securityHeaders(mux), http.MethodGet, "/api/v1/external", "", "")
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d", response.Code)
+	}
+}
+
+func TestSnapshotIncludesExternalAndActivityProviders(t *testing.T) {
+	store := external.New()
+	if err := store.Push(external.Push{Source: "a", Values: map[string]interface{}{"office_temp": 21.0}}); err != nil {
+		t.Fatal(err)
+	}
+	server, err := New(Options{
+		Address: "127.0.0.1:0", External: store,
+		Activity: func() map[string]interface{} { return map[string]interface{}{"idle": false} },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := server.snapshot()
+	if provider, ok := snapshot["external"].(map[string]interface{}); !ok || provider["office_temp"] != 21.0 {
+		t.Fatalf("external provider = %v", snapshot["external"])
+	}
+	if provider, ok := snapshot["activity"].(map[string]interface{}); !ok || provider["idle"] != false {
+		t.Fatalf("activity provider = %v", snapshot["activity"])
 	}
 }

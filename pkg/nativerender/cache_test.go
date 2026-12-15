@@ -117,7 +117,7 @@ func referenceV2(r *Renderer, data map[string]interface{}, now time.Time, lowPow
 			draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
 		}
 		for _, widget := range r.sortedWidgetsForTest() {
-			if widget.Visible != nil && !*widget.Visible {
+			if !r.widgetShown(widget, data) {
 				continue
 			}
 			r.drawV2Widget(img, data, now, widget)

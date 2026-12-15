@@ -191,6 +191,49 @@ Lyrics are cached locally for faster reuse and fewer network requests.
 See [Media and Music Modes](docs/media-modes.md) for format support, layout
 behavior, requirements, lyrics behavior, and service setup.
 
+### External data (alerts, events, custom values)
+
+Other programs can push values, events, and alerts to the running dashboard;
+themes bind to them through the `external` provider (see
+[Creating Themes](docs/creating-themes.md#external-data-and-activity)).
+
+```bash
+sensorpanel external push data.json   # or "-" for stdin
+sensorpanel external show
+sensorpanel external clear <source>
+```
+
+The commands talk to the management API (`--address`, default
+`127.0.0.1:19848`). `GET /api/v1/external` returns the merged state;
+`POST` and `DELETE` need the `X-SensorPanel-Token` header from
+`GET /api/v1/session`.
+
+```
+POST   /api/v1/external            push (body below, max 1 MiB)
+GET    /api/v1/external            current state
+DELETE /api/v1/external?source=ID  remove a source's values, alerts and events
+```
+
+```json
+{
+  "source": "home",
+  "ttl_seconds": 180,
+  "values": { "temp": 21.5, "mode": "away", "door_open": true, "gone": null },
+  "events": [{ "id": "e1", "at": "2026-01-02T15:04:05Z", "text": "Door opened", "kind": "info" }],
+  "alerts": [{ "id": "a1", "title": "Leak", "detail": "Kitchen", "kind": "warning", "priority": 5 }]
+}
+```
+
+- `source` is 1-64 characters of `A-Za-z0-9._-`. `ttl_seconds` defaults to 180
+  (maximum 7 days); values and alerts expire after it, events live 24 h.
+- `values` replaces that source's earlier values (numbers, strings, booleans;
+  `null` drops a key). A push without `values` keeps them. Across sources the
+  latest push wins on a key.
+- `events` are merged by `id`, newest first, kept 24 h, at most 200.
+- `alerts` replaces that source's alerts when present (even `[]`); omit it to
+  keep them. They sort by `priority`, then newest.
+- State is stored in `$XDG_STATE_HOME/sensorpanel/external.json` (mode 0600).
+
 ### Sensor Options
 
 Configure sensor behavior with `--opt` flags or in config.json:
@@ -244,6 +287,8 @@ sensorpanel theme dev [name]        # Start dev server with hot reload
 sensorpanel theme build [name]      # Build theme for production
 sensorpanel theme preview [name]    # Open a web theme's dist/ in the browser (mock data)
 sensorpanel theme snapshot-native [name] -o out.png  # Render a native theme to PNG with live sensor data
+sensorpanel theme snapshot-native [name] -o out.png --idle --external push.json --data data.json --time 2026-01-02T15:04:05Z --demo-history
+                                    # Idle layout, pushed data, canned sensor values, fixed clock, synthetic history
 sensorpanel theme delete <name>     # Remove theme
 sensorpanel theme path              # Show themes directory
 sensorpanel theme sdk update [name] # Update SDK in existing theme

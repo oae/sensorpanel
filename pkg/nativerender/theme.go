@@ -28,9 +28,33 @@ type Theme struct {
 	Panel              string              `json:"panel,omitempty"`
 	PanelLine          string              `json:"panel_line,omitempty"`
 	Performance        *Performance        `json:"performance,omitempty"`
-	Canvas             *Canvas             `json:"canvas,omitempty"`
-	Widgets            []Widget            `json:"widgets,omitempty"`
-	Assets             map[string]Asset    `json:"assets,omitempty"`
+	// BlendMode chooses how translucent widget colours land on the overlay:
+	// "legacy" (the default) keeps the original look, where such a colour adds
+	// all of its colour to the background; "accurate" mixes it with the
+	// background by its alpha.
+	BlendMode string           `json:"blend_mode,omitempty"`
+	Canvas    *Canvas          `json:"canvas,omitempty"`
+	Widgets   []Widget         `json:"widgets,omitempty"`
+	Assets    map[string]Asset `json:"assets,omitempty"`
+	// Groups names sets of widgets that are shown or hidden together by data.
+	// A widget joins a group with its "group" field.
+	Groups map[string]Group `json:"groups,omitempty"`
+	// Idle replaces the monochrome low-power dashboard with a full-colour
+	// layout while the panel is idle.
+	Idle *IdleLayout `json:"idle,omitempty"`
+}
+
+// Group shows its widgets while VisibleIf is truthy. A binding is truthy when
+// it resolves to a non-zero number, true, or a non-empty string.
+type Group struct {
+	VisibleIf *Binding `json:"visible_if,omitempty"`
+}
+
+// IdleLayout is the screen drawn in idle (low-power) mode: an opaque
+// background image and its own widgets, in full colour.
+type IdleLayout struct {
+	Background string   `json:"background,omitempty"` // image asset id
+	Widgets    []Widget `json:"widgets,omitempty"`
 }
 
 // Canvas defines the fixed logical editing surface for a V2 native theme.
@@ -86,6 +110,24 @@ type WidgetStyle struct {
 	Font        string `json:"font,omitempty"`
 	Align       string `json:"align,omitempty"`
 	Fill        bool   `json:"fill,omitempty"`
+
+	// Bars: Segments splits the bar into that many blocks separated by
+	// SegmentGap pixels; Direction is "right" (default) or "up".
+	Segments   int    `json:"segments,omitempty"`
+	SegmentGap int    `json:"segment_gap,omitempty"`
+	Direction  string `json:"direction,omitempty"`
+
+	// Text: a drop shadow offset by ShadowDX/ShadowDY and an outline of
+	// StrokeWidth pixels.
+	ShadowColor string `json:"shadow_color,omitempty"`
+	ShadowDX    int    `json:"shadow_dx,omitempty"`
+	ShadowDY    int    `json:"shadow_dy,omitempty"`
+	StrokeColor string `json:"stroke_color,omitempty"`
+	StrokeWidth int    `json:"stroke_width,omitempty"`
+
+	// Charts: place samples by their age across the history window instead of
+	// spreading the samples that exist over the full width.
+	TimeAxis bool `json:"time_axis,omitempty"`
 }
 
 // Widget is one layer on a V2 freeform canvas.
@@ -97,6 +139,8 @@ type Widget struct {
 	Rotation       int                `json:"rotation,omitempty"`
 	Opacity        float64            `json:"opacity,omitempty"`
 	Visible        *bool              `json:"visible,omitempty"`
+	Group          string             `json:"group,omitempty"`
+	VisibleIf      *Binding           `json:"visible_if,omitempty"`
 	Locked         bool               `json:"locked,omitempty"`
 	Text           string             `json:"text,omitempty"`
 	Uppercase      bool               `json:"uppercase,omitempty"`
@@ -244,10 +288,22 @@ func Load(path string) (*Theme, error) {
 	return &t, nil
 }
 
+// Limits for the V2 style fields and history.
+const (
+	// MaxHistorySeconds is the longest chart history a widget can ask for.
+	MaxHistorySeconds = 10800
+	maxSegments       = 200
+	maxStrokeWidth    = 8
+	maxShadowOffset   = 64
+)
+
 // Validate checks a loaded native theme before preview or activation.
 func (t *Theme) Validate() error {
 	if t.Layout == "" {
 		return fmt.Errorf("layout is required")
+	}
+	if t.BlendMode != "" && t.BlendMode != "legacy" && t.BlendMode != "accurate" {
+		return fmt.Errorf("blend_mode must be %q or %q", "legacy", "accurate")
 	}
 	if t.SchemaVersion < 2 {
 		return nil
@@ -255,13 +311,68 @@ func (t *Theme) Validate() error {
 	if t.Canvas == nil || t.Canvas.Width <= 0 || t.Canvas.Height <= 0 {
 		return fmt.Errorf("V2 theme requires a positive canvas size")
 	}
-	ids := make(map[string]struct{}, len(t.Widgets))
-	for _, widget := range t.Widgets {
+	if err := t.validateWidgets(t.Widgets, "widget"); err != nil {
+		return err
+	}
+	for id, asset := range t.Assets {
+		if id == "" || asset.Path == "" {
+			return fmt.Errorf("asset id and path are required")
+		}
+		if asset.Type != "image" && asset.Type != "font" {
+			return fmt.Errorf("asset %q has unsupported type %q", id, asset.Type)
+		}
+		if filepath.IsAbs(asset.Path) || strings.Contains(filepath.Clean(asset.Path), "..") {
+			return fmt.Errorf("asset %q has an unsafe path", id)
+		}
+	}
+	if t.Canvas.Background != "" {
+		asset, exists := t.Assets[t.Canvas.Background]
+		if !exists || asset.Type != "image" {
+			return fmt.Errorf("canvas background %q is not an image asset", t.Canvas.Background)
+		}
+	}
+	for name, group := range t.Groups {
+		if name == "" {
+			return fmt.Errorf("group name is required")
+		}
+		if group.VisibleIf == nil {
+			return fmt.Errorf("group %q needs a visible_if binding", name)
+		}
+		if err := validateBinding(*group.VisibleIf); err != nil {
+			return fmt.Errorf("group %q: %w", name, err)
+		}
+	}
+	if t.Idle != nil {
+		if t.Idle.Background != "" {
+			asset, exists := t.Assets[t.Idle.Background]
+			if !exists || asset.Type != "image" {
+				return fmt.Errorf("idle background %q is not an image asset", t.Idle.Background)
+			}
+		}
+		if err := t.validateWidgets(t.Idle.Widgets, "idle widget"); err != nil {
+			return err
+		}
+	}
+	if t.BackgroundSequence != nil {
+		cleanPath := filepath.Clean(t.BackgroundSequence.Path)
+		cleanPattern := filepath.Clean(t.BackgroundSequence.Pattern)
+		if filepath.IsAbs(t.BackgroundSequence.Path) || strings.Contains(cleanPath, "..") ||
+			filepath.IsAbs(t.BackgroundSequence.Pattern) || strings.Contains(cleanPattern, "..") {
+			return fmt.Errorf("background sequence has an unsafe path")
+		}
+	}
+	return nil
+}
+
+// validateWidgets checks one widget list; label names it in errors.
+func (t *Theme) validateWidgets(widgets []Widget, label string) error {
+	ids := make(map[string]struct{}, len(widgets))
+	for _, widget := range widgets {
 		if widget.ID == "" {
-			return fmt.Errorf("widget id is required")
+			return fmt.Errorf("%s id is required", label)
 		}
 		if _, exists := ids[widget.ID]; exists {
-			return fmt.Errorf("duplicate widget id %q", widget.ID)
+			return fmt.Errorf("duplicate %s id %q", label, widget.ID)
 		}
 		ids[widget.ID] = struct{}{}
 		if widget.Rect.Width <= 0 || widget.Rect.Height <= 0 {
@@ -299,25 +410,22 @@ func (t *Theme) Validate() error {
 				return fmt.Errorf("widget %q chart series: %w", widget.ID, err)
 			}
 		}
-	}
-	for id, asset := range t.Assets {
-		if id == "" || asset.Path == "" {
-			return fmt.Errorf("asset id and path are required")
+		if widget.VisibleIf != nil {
+			if err := validateBinding(*widget.VisibleIf); err != nil {
+				return fmt.Errorf("widget %q visible_if: %w", widget.ID, err)
+			}
 		}
-		if asset.Type != "image" && asset.Type != "font" {
-			return fmt.Errorf("asset %q has unsupported type %q", id, asset.Type)
+		if widget.Group != "" {
+			if _, exists := t.Groups[widget.Group]; !exists {
+				return fmt.Errorf("widget %q is in undefined group %q", widget.ID, widget.Group)
+			}
 		}
-		if filepath.IsAbs(asset.Path) || strings.Contains(filepath.Clean(asset.Path), "..") {
-			return fmt.Errorf("asset %q has an unsafe path", id)
+		if widget.HistorySeconds < 0 {
+			return fmt.Errorf("widget %q history_seconds must not be negative", widget.ID)
 		}
-	}
-	if t.Canvas.Background != "" {
-		asset, exists := t.Assets[t.Canvas.Background]
-		if !exists || asset.Type != "image" {
-			return fmt.Errorf("canvas background %q is not an image asset", t.Canvas.Background)
+		if err := validateStyle(widget); err != nil {
+			return err
 		}
-	}
-	for _, widget := range t.Widgets {
 		if widget.Type == "image" {
 			asset, exists := t.Assets[widget.Asset]
 			if widget.Asset == "" || !exists || asset.Type != "image" {
@@ -331,13 +439,26 @@ func (t *Theme) Validate() error {
 			}
 		}
 	}
-	if t.BackgroundSequence != nil {
-		cleanPath := filepath.Clean(t.BackgroundSequence.Path)
-		cleanPattern := filepath.Clean(t.BackgroundSequence.Pattern)
-		if filepath.IsAbs(t.BackgroundSequence.Path) || strings.Contains(cleanPath, "..") ||
-			filepath.IsAbs(t.BackgroundSequence.Pattern) || strings.Contains(cleanPattern, "..") {
-			return fmt.Errorf("background sequence has an unsafe path")
-		}
+	return nil
+}
+
+func validateStyle(widget Widget) error {
+	style := widget.Style
+	if style.Segments < 0 || style.Segments > maxSegments {
+		return fmt.Errorf("widget %q segments must be 0-%d", widget.ID, maxSegments)
+	}
+	if style.SegmentGap < 0 {
+		return fmt.Errorf("widget %q segment_gap must not be negative", widget.ID)
+	}
+	if style.Direction != "" && style.Direction != "right" && style.Direction != "up" {
+		return fmt.Errorf("widget %q direction must be %q or %q", widget.ID, "right", "up")
+	}
+	if style.StrokeWidth < 0 || style.StrokeWidth > maxStrokeWidth {
+		return fmt.Errorf("widget %q stroke_width must be 0-%d", widget.ID, maxStrokeWidth)
+	}
+	if style.ShadowDX < -maxShadowOffset || style.ShadowDX > maxShadowOffset ||
+		style.ShadowDY < -maxShadowOffset || style.ShadowDY > maxShadowOffset {
+		return fmt.Errorf("widget %q shadow offsets must be within %d pixels", widget.ID, maxShadowOffset)
 	}
 	return nil
 }

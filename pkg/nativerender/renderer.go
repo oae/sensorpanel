@@ -62,18 +62,23 @@ type Renderer struct {
 	backgroundMu       sync.RWMutex
 	prefetchRequests   chan int
 
-	assetImages   map[string]*image.RGBA
-	assetFonts    map[string]*opentype.Font
-	fontFaces     map[string]font.Face
-	sortedWidgets []Widget
-	// Static V2 widgets are baked into one logical-size layer per palette
-	// (active, low-power); v2Dynamic is what is still drawn on every frame.
-	v2Static         []Widget
-	v2Dynamic        []Widget
-	v2Layers         [2]*image.RGBA
+	assetImages map[string]*image.RGBA
+	assetFonts  map[string]*opentype.Font
+	fontFaces   map[string]font.Face
+	// v2Scene is the live dashboard. Static V2 widgets are baked into one
+	// logical-size layer per palette (active, low-power); v2Dynamic is what is
+	// still drawn on every frame. idleScene is the same for the idle layout.
+	v2Scene
+	idleScene        v2Scene
 	staticBackground *image.RGBA // finished output-orientation canvas background
-	history          map[string][]historyPoint
 	v2Monochrome     bool
+	accurateBlend    bool // theme blend_mode "accurate"
+
+	history        map[string][]historyPoint
+	historySeries  []historySeries
+	historyChanged bool
+	chart          chartScratch
+	signatureTerms []signatureTerm
 }
 
 // New creates a native renderer for the target logical display size.
@@ -97,6 +102,7 @@ func New(theme *Theme, width, height int) *Renderer {
 		fontFaces:    make(map[string]font.Face),
 		history:      make(map[string][]historyPoint),
 	}
+	r.accurateBlend = theme.BlendMode == "accurate"
 	if theme.BackgroundSequence != nil {
 		r.backgroundFPS = theme.BackgroundSequence.FPS
 		r.backgroundOpacity = theme.BackgroundSequence.Opacity
@@ -104,6 +110,7 @@ func New(theme *Theme, width, height int) *Renderer {
 	if theme.Performance != nil {
 		r.backgroundPrefetch = theme.Performance.PrefetchFrames
 	}
+	r.historySeries = collectHistorySeries(theme)
 	return r
 }
 
@@ -949,7 +956,7 @@ func (r *Renderer) rect(img *image.RGBA, x, y, w, h int, c color.RGBA) {
 	y1 := min(y+h, bounds.Max.Y)
 	for py := y0; py < y1; py++ {
 		for px := x0; px < x1; px++ {
-			blendPixel(img, px, py, c)
+			r.blend(img, px, py, c)
 		}
 	}
 }
@@ -1127,6 +1134,12 @@ func withAlpha(c color.RGBA, a uint8) color.RGBA {
 	return c
 }
 
+// blendPixel paints src, a colour with straight (non-premultiplied) alpha,
+// over the pixel in img the way the first renderer did: the colour is mixed
+// by alpha and stored as if it were premultiplied. On an opaque pixel that is
+// exact; on the transparent overlay it makes a translucent colour add all of
+// its colour to the background when composited. Themes keep that look unless
+// they ask for blend_mode "accurate" (see blendPixelAccurate).
 func blendPixel(img *image.RGBA, x, y int, src color.RGBA) {
 	if src.A == 255 {
 		img.SetRGBA(x, y, src)
@@ -1149,6 +1162,51 @@ func blendPixel(img *image.RGBA, x, y int, src color.RGBA) {
 		B: uint8((uint32(src.B)*sa + uint32(dst.B)*da*(255-sa)/255) / outA),
 		A: uint8(outA),
 	})
+}
+
+// blendPixelAccurate paints src, a colour with straight alpha, over the pixel
+// in img and stores the result premultiplied, which is what image.RGBA holds
+// and what image/draw, the cgo compositor and the text drawer expect. A
+// translucent colour on a transparent overlay stays translucent once the
+// overlay is composited over the background.
+func blendPixelAccurate(img *image.RGBA, x, y int, src color.RGBA) {
+	if src.A == 255 {
+		img.SetRGBA(x, y, src)
+		return
+	}
+	if src.A == 0 {
+		return
+	}
+	dst := img.RGBAAt(x, y)
+	sa := uint32(src.A)
+	inverse := 255 - sa
+	over := func(source, destination uint8) uint8 {
+		return uint8(min(255, (uint32(source)*sa+127)/255+(uint32(destination)*inverse+127)/255))
+	}
+	img.SetRGBA(x, y, color.RGBA{
+		R: over(src.R, dst.R),
+		G: over(src.G, dst.G),
+		B: over(src.B, dst.B),
+		A: uint8(min(255, sa+(uint32(dst.A)*inverse+127)/255)),
+	})
+}
+
+// blend paints src with the theme's blend mode.
+func (r *Renderer) blend(img *image.RGBA, x, y int, src color.RGBA) {
+	if r.accurateBlend {
+		blendPixelAccurate(img, x, y, src)
+		return
+	}
+	blendPixel(img, x, y, src)
+}
+
+// textColour prepares a text colour for the drawers: image/draw sources and
+// bitmap overwrites must be premultiplied to composite correctly.
+func (r *Renderer) textColour(c color.RGBA) color.RGBA {
+	if r.accurateBlend {
+		return premultiplied(c)
+	}
+	return c
 }
 
 func clamp(v, lo, hi float64) float64 {

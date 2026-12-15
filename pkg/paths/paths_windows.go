@@ -53,3 +53,17 @@ func CacheDir() (string, error) {
 
 	return filepath.Join(dataDir, "cache"), nil
 }
+
+// StateDir returns the LocalAppData state directory for sensorpanel on Windows.
+// Default: %LOCALAPPDATA%\sensorpanel\state\
+// Respects XDG_STATE_HOME if set (for testing).
+func StateDir() (string, error) {
+	if xdgState := os.Getenv("XDG_STATE_HOME"); xdgState != "" {
+		return filepath.Join(xdgState, appName), nil
+	}
+	dataDir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dataDir, "state"), nil
+}

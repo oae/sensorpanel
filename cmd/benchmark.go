@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/oae/sensorpanel/pkg/device"
+	"github.com/oae/sensorpanel/pkg/external"
 	"github.com/oae/sensorpanel/pkg/nativerender"
 	"github.com/oae/sensorpanel/pkg/panel"
 	"github.com/oae/sensorpanel/pkg/sensors"
@@ -264,7 +265,12 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 
 	collector := sensors.NewCollector(&sensors.Config{})
 	collector.CollectAll()
-	state := &themeFrameState{}
+	// Idle layouts bind to the activity provider, so benchmark them as the
+	// run loop would show them.
+	state := &themeFrameState{
+		provideActivity: true, external: external.New(),
+		activity: activityInfo{Idle: options.Mode == "idle", Since: time.Now()},
+	}
 	frames := 0
 	attempts := 0
 	timings := make([]nativeFrameTiming, 0, int(options.Duration.Seconds()*targetFPS)+1)

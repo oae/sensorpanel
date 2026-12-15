@@ -40,3 +40,17 @@ func CacheDir() (string, error) {
 
 	return filepath.Join(home, "Library", "Caches", appName), nil
 }
+
+// StateDir returns the state directory for sensorpanel on macOS.
+// Default: ~/Library/Application Support/sensorpanel/state/
+// Respects XDG_STATE_HOME if set (for testing).
+func StateDir() (string, error) {
+	if xdgState := os.Getenv("XDG_STATE_HOME"); xdgState != "" {
+		return filepath.Join(xdgState, appName), nil
+	}
+	dataDir, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dataDir, "state"), nil
+}

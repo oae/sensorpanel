@@ -20,11 +20,6 @@ import (
 	"golang.org/x/image/math/fixed"
 )
 
-type historyPoint struct {
-	at    time.Time
-	value float64
-}
-
 // LoadAssets loads V2 image assets from a theme directory. Video sequences
 // continue to use LoadBackgroundSequence so they retain the optimized JPEG path.
 func (r *Renderer) LoadAssets(baseDir string) error {
@@ -72,54 +67,12 @@ func (r *Renderer) LoadAssets(baseDir string) error {
 	return nil
 }
 
-// RecordSnapshot appends one sample for every V2 binding. It should be called
-// at sensor cadence, not animation cadence.
-func (r *Renderer) RecordSnapshot(data map[string]interface{}, now time.Time) {
-	if r.theme.Layout != "freeform_v2" {
-		return
-	}
-	for _, widget := range r.theme.Widgets {
-		bindings := widget.Series
-		if widget.Binding != nil {
-			bindings = append(bindings, *widget.Binding)
-		}
-		for _, binding := range bindings {
-			value, ok := resolveNumericBinding(data, binding)
-			if !ok {
-				continue
-			}
-			key := bindingKey(binding)
-			points := append(r.history[key], historyPoint{at: now, value: value})
-			historySeconds := widget.HistorySeconds
-			if historySeconds <= 0 {
-				historySeconds = 300
-			}
-			if historySeconds > 3600 {
-				historySeconds = 3600
-			}
-			cutoff := now.Add(-time.Duration(historySeconds) * time.Second)
-			first := 0
-			for first < len(points) && points[first].at.Before(cutoff) {
-				first++
-			}
-			if first > 0 {
-				copy(points, points[first:])
-				points = points[:len(points)-first]
-			}
-			if len(points) > 3600 {
-				points = points[len(points)-3600:]
-			}
-			r.history[key] = points
-		}
-	}
-}
-
 func (r *Renderer) drawV2CanvasBackground(dst *image.RGBA) {
 	if r.theme.Canvas == nil || r.theme.Canvas.Background == "" {
 		return
 	}
 	if src := r.assetImages[r.theme.Canvas.Background]; src != nil {
-		drawImageCover(dst, dst.Bounds(), src, 1)
+		r.drawImageCover(dst, dst.Bounds(), src, 1)
 	}
 }
 
@@ -141,39 +94,54 @@ func (r *Renderer) buildStaticBackground() *image.RGBA {
 // orientation. The theme itself is immutable after New.
 func (r *Renderer) invalidateV2Caches() {
 	r.v2Layers = [2]*image.RGBA{}
+	r.idleScene.v2Layers = [2]*image.RGBA{}
 	r.staticBackground = nil
 }
 
-// splitV2Widgets sorts the visible widgets by z index and divides them into
-// those baked into the static layer and those drawn on every frame. Painting
-// the baked ones first changes the result only if a baked widget overlaps an
+// v2Scene is one widget list prepared for drawing: sorted by z index, and
+// divided into the widgets baked into a cached static layer and those drawn on
+// every render.
+type v2Scene struct {
+	sortedWidgets []Widget
+	v2Static      []Widget
+	v2Dynamic     []Widget
+	v2Layers      [2]*image.RGBA
+}
+
+// split sorts the widgets by z index and divides the visible ones into those
+// baked into the static layer and those drawn on every frame. Painting the
+// baked ones first changes the result only if a baked widget overlaps an
 // earlier widget that stays per-frame, so such a widget stays in the list too.
-func (r *Renderer) splitV2Widgets() {
-	if r.sortedWidgets != nil {
+func (r *Renderer) split(scene *v2Scene, widgets []Widget) {
+	if scene.sortedWidgets != nil {
 		return
 	}
-	r.sortedWidgets = append([]Widget{}, r.theme.Widgets...)
-	sort.SliceStable(r.sortedWidgets, func(i, j int) bool {
-		return r.sortedWidgets[i].ZIndex < r.sortedWidgets[j].ZIndex
+	scene.sortedWidgets = append([]Widget{}, widgets...)
+	sort.SliceStable(scene.sortedWidgets, func(i, j int) bool {
+		return scene.sortedWidgets[i].ZIndex < scene.sortedWidgets[j].ZIndex
 	})
 	var unbaked []image.Rectangle
-	for _, widget := range r.sortedWidgets {
+	for _, widget := range scene.sortedWidgets {
 		if widget.Visible != nil && !*widget.Visible {
 			continue
 		}
 		bounds := r.v2PaintBounds(widget)
 		if isStaticV2Widget(widget) && !overlapsAny(bounds, unbaked) {
-			r.v2Static = append(r.v2Static, widget)
+			scene.v2Static = append(scene.v2Static, widget)
 			continue
 		}
 		unbaked = append(unbaked, bounds)
-		r.v2Dynamic = append(r.v2Dynamic, widget)
+		scene.v2Dynamic = append(scene.v2Dynamic, widget)
 	}
 }
 
 // isStaticV2Widget reports whether a widget's pixels depend only on the theme,
-// its assets and the palette: no sensor data, history or clock.
+// its assets and the palette: no sensor data, history, clock or visibility
+// condition.
 func isStaticV2Widget(widget Widget) bool {
+	if widget.Group != "" || widget.VisibleIf != nil {
+		return false
+	}
 	switch widget.Type {
 	case "panel", "image":
 		return true
@@ -181,6 +149,54 @@ func isStaticV2Widget(widget Widget) bool {
 		return widget.Binding == nil && len(widget.Bindings) == 0
 	}
 	return false
+}
+
+// widgetShown reports whether a widget is drawn for this data: it is not
+// switched off, and its group and its own condition (when it has them) hold.
+func (r *Renderer) widgetShown(widget Widget, data map[string]interface{}) bool {
+	if widget.Visible != nil && !*widget.Visible {
+		return false
+	}
+	if widget.Group != "" {
+		if group, ok := r.theme.Groups[widget.Group]; ok && group.VisibleIf != nil &&
+			!bindingTruthy(data, *group.VisibleIf) {
+			return false
+		}
+	}
+	return widget.VisibleIf == nil || bindingTruthy(data, *widget.VisibleIf)
+}
+
+// bindingTruthy reports whether a binding resolves to a non-zero number, true,
+// or a non-empty string. An unresolved binding is false.
+func bindingTruthy(data map[string]interface{}, binding Binding) bool {
+	raw, ok := resolveBinding(data, binding)
+	if !ok {
+		return false
+	}
+	switch value := raw.(type) {
+	case nil:
+		return false
+	case bool:
+		return value
+	case string:
+		return strings.TrimSpace(value) != ""
+	case []interface{}:
+		return len(value) > 0
+	case []map[string]interface{}:
+		return len(value) > 0
+	case map[string]interface{}:
+		return len(value) > 0
+	}
+	number, ok := numericValue(raw)
+	if !ok {
+		return false
+	}
+	scale := binding.Scale
+	if scale == 0 {
+		scale = 1
+	}
+	number = number*scale + binding.Offset
+	return number != 0 && !math.IsNaN(number)
 }
 
 func overlapsAny(rect image.Rectangle, others []image.Rectangle) bool {
@@ -215,7 +231,9 @@ func (r *Renderer) v2PaintBounds(widget Widget) image.Rectangle {
 	}
 	if drawsText {
 		size := max(widget.Style.FontSize, 24)
-		line := image.Rect(0, rect.Min.Y-size, r.width, rect.Min.Y+2*size)
+		// Shadow and outline reach past the glyphs.
+		reach := abs(widget.Style.ShadowDY) + widget.Style.StrokeWidth
+		line := image.Rect(0, rect.Min.Y-size-reach, r.width, rect.Min.Y+2*size+reach)
 		return rect.Union(line)
 	}
 	// Lines are drawn with a thickness around points inside the rect.
@@ -223,12 +241,18 @@ func (r *Renderer) v2PaintBounds(widget Widget) image.Rectangle {
 }
 
 func (r *Renderer) drawV2(img *image.RGBA, data map[string]interface{}, now time.Time) {
-	r.splitV2Widgets()
+	r.drawScene(&r.v2Scene, r.theme.Widgets, r.v2Base, img, data, now)
+}
+
+// drawScene draws a widget list. Static widgets come from a cached layer when
+// img is the logical canvas; base prepares the canvas under them.
+func (r *Renderer) drawScene(scene *v2Scene, widgets []Widget, base func(*image.RGBA), img *image.RGBA, data map[string]interface{}, now time.Time) {
+	r.split(scene, widgets)
 	if img.Rect != image.Rect(0, 0, r.width, r.height) || img.Stride != r.width*4 {
 		// Not the logical canvas: draw everything in order.
-		r.v2Base(img)
-		for _, widget := range r.sortedWidgets {
-			if widget.Visible == nil || *widget.Visible {
+		base(img)
+		for _, widget := range scene.sortedWidgets {
+			if r.widgetShown(widget, data) {
 				r.drawV2Widget(img, data, now, widget)
 			}
 		}
@@ -238,18 +262,53 @@ func (r *Renderer) drawV2(img *image.RGBA, data map[string]interface{}, now time
 	if r.v2Monochrome {
 		mode = 1
 	}
-	layer := r.v2Layers[mode]
+	layer := scene.v2Layers[mode]
 	if layer == nil {
 		layer = image.NewRGBA(img.Rect)
-		r.v2Base(layer)
-		for _, widget := range r.v2Static {
+		base(layer)
+		for _, widget := range scene.v2Static {
 			r.drawV2Widget(layer, nil, time.Time{}, widget)
 		}
-		r.v2Layers[mode] = layer
+		scene.v2Layers[mode] = layer
 	}
 	copy(img.Pix, layer.Pix)
-	for _, widget := range r.v2Dynamic {
-		r.drawV2Widget(img, data, now, widget)
+	for _, widget := range scene.v2Dynamic {
+		if r.widgetShown(widget, data) {
+			r.drawV2Widget(img, data, now, widget)
+		}
+	}
+}
+
+// HasIdleLayout reports whether the theme draws its own idle screen.
+func (r *Renderer) HasIdleLayout() bool {
+	return r.theme.Layout == "freeform_v2" && r.theme.Idle != nil
+}
+
+// RenderIdleInto draws the theme's idle layout, in full colour, into img in
+// the output orientation. Call it only when HasIdleLayout is true.
+func (r *Renderer) RenderIdleInto(img *image.RGBA, data map[string]interface{}, now time.Time) {
+	if !r.HasIdleLayout() {
+		return
+	}
+	if !r.wireOutput {
+		r.drawScene(&r.idleScene, r.theme.Idle.Widgets, r.idleBase, img, data, now)
+		return
+	}
+	if r.logicalScratch == nil {
+		r.logicalScratch = image.NewRGBA(image.Rect(0, 0, r.width, r.height))
+	}
+	r.drawScene(&r.idleScene, r.theme.Idle.Widgets, r.idleBase, r.logicalScratch, data, now)
+	rotateRGBAInto(img, r.logicalScratch, r.wireAngle)
+}
+
+// idleBase paints the opaque idle background.
+func (r *Renderer) idleBase(img *image.RGBA) {
+	draw.Draw(img, img.Bounds(), &image.Uniform{r.bg}, image.Point{}, draw.Src)
+	if r.theme.Idle.Background == "" {
+		return
+	}
+	if src := r.assetImages[r.theme.Idle.Background]; src != nil {
+		r.drawImageCover(img, img.Bounds(), src, 1)
 	}
 }
 
@@ -304,11 +363,11 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 		return
 	case "image":
 		if src := r.assetImages[widget.Asset]; src != nil {
-			drawImageCover(img, rect, src, opacity)
+			r.drawImageCover(img, rect, src, opacity)
 		}
 		return
 	case "text":
-		r.v2Text(img, rect, r.widgetText(widget, data), widget.Style, fg)
+		r.v2Text(img, rect, r.widgetText(widget, data), widget.Style, fg, opacity)
 		return
 	case "clock":
 		value := now.Format("15:04")
@@ -316,7 +375,12 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 			value = now.Format(widget.Text)
 		}
 		value = transformWidgetText(value, widget)
-		r.v2Text(img, rect, value, widget.Style, fg)
+		r.v2Text(img, rect, value, widget.Style, fg, opacity)
+		return
+	case "line", "area", "sparkline":
+		// Charts plot stored history, so they draw even while the current
+		// reading is missing, and may use series without a binding.
+		r.drawV2Chart(img, rect, widget, data, now, fg)
 		return
 	}
 
@@ -324,14 +388,22 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 	value, ok := resolveNumericBinding(data, binding)
 	if !ok {
 		if widget.Type == "value" {
-			r.v2Text(img, rect, "--", widget.Style, fg)
+			// A binding to text (a pushed string, a name) is shown as it is;
+			// "--" stands for a reading that is missing.
+			text := "--"
+			if raw, found := resolveBinding(data, binding); found {
+				if _, isText := raw.(string); isText {
+					text = transformWidgetText(formatResolvedBinding(raw, binding), widget)
+				}
+			}
+			r.v2Text(img, rect, text, widget.Style, fg, opacity)
 		}
 		return
 	}
 	switch widget.Type {
 	case "value":
 		raw, _ := resolveBinding(data, binding)
-		r.v2Text(img, rect, transformWidgetText(formatResolvedBinding(raw, binding), widget), widget.Style, fg)
+		r.v2Text(img, rect, transformWidgetText(formatResolvedBinding(raw, binding), widget), widget.Style, fg, opacity)
 	case "bar":
 		minimum, maximum := bindingRange(binding)
 		if widget.MaxBinding != nil {
@@ -339,17 +411,58 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 				maximum = dynamicMaximum
 			}
 		}
-		percentValue := percentage(value, minimum, maximum)
-		r.roundedRect(img, rect, widget.Style.Radius, track)
-		fill := rect
-		fill.Max.X = fill.Min.X + int(float64(rect.Dx())*percentValue/100)
-		r.roundedRect(img, fill, min(widget.Style.Radius, fill.Dx()/2), fg)
+		r.drawV2Bar(img, rect, widget.Style, percentage(value, minimum, maximum), fg, track)
 	case "gauge":
 		minimum, maximum := bindingRange(binding)
 		size := min(rect.Dx(), rect.Dy())
 		r.gauge(img, rect.Min.X+(rect.Dx()-size)/2, rect.Min.Y+(rect.Dy()-size)/2, size, percentage(value, minimum, maximum), fg)
-	case "line", "area", "sparkline":
-		r.drawV2Chart(img, rect, widget, data, fg, track)
+	}
+}
+
+// drawV2Bar draws a bar filled to pct percent: one track and one fill, or
+// style.segments blocks of which the nearest whole number are lit. It grows to
+// the right, or upwards with style.direction "up".
+func (r *Renderer) drawV2Bar(img *image.RGBA, rect image.Rectangle, style WidgetStyle, pct float64, fg, track color.RGBA) {
+	up := style.Direction == "up"
+	length := rect.Dx()
+	if up {
+		length = rect.Dy()
+	}
+	if style.Segments <= 1 {
+		r.roundedRect(img, rect, style.Radius, track)
+		fill := rect
+		filled := int(float64(length) * pct / 100)
+		if up {
+			fill.Min.Y = fill.Max.Y - filled
+			r.roundedRect(img, fill, min(style.Radius, fill.Dy()/2), fg)
+		} else {
+			fill.Max.X = fill.Min.X + filled
+			r.roundedRect(img, fill, min(style.Radius, fill.Dx()/2), fg)
+		}
+		return
+	}
+	gap := max(0, style.SegmentGap)
+	// Every block is at least a pixel long.
+	segments := min(style.Segments, (length+gap)/(1+gap))
+	if segments < 1 {
+		segments = 1
+	}
+	block := float64(length-gap*(segments-1)) / float64(segments)
+	lit := int(math.Round(pct / 100 * float64(segments)))
+	for index := 0; index < segments; index++ {
+		from := int(math.Round(float64(index) * (block + float64(gap))))
+		to := int(math.Round(float64(index)*(block+float64(gap)) + block))
+		segment := rect
+		if up {
+			segment.Max.Y, segment.Min.Y = rect.Max.Y-from, rect.Max.Y-to
+		} else {
+			segment.Min.X, segment.Max.X = rect.Min.X+from, rect.Min.X+to
+		}
+		c := track
+		if index < lit {
+			c = fg
+		}
+		r.roundedRect(img, segment, style.Radius, c)
 	}
 }
 
@@ -366,7 +479,7 @@ func (r *Renderer) roundedRect(img *image.RGBA, rect image.Rectangle, radius int
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
 			if insideRoundedRect(x, y, rect, radius) {
-				blendPixel(img, x, y, fill)
+				r.blend(img, x, y, fill)
 			}
 		}
 	}
@@ -384,7 +497,7 @@ func (r *Renderer) roundedBorder(img *image.RGBA, rect image.Rectangle, radius, 
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
 			if insideRoundedRect(x, y, rect, radius) && !insideRoundedRect(x, y, inner, innerRadius) {
-				blendPixel(img, x, y, stroke)
+				r.blend(img, x, y, stroke)
 			}
 		}
 	}
@@ -442,21 +555,27 @@ func rotateV2Layer(source *image.RGBA, degrees int) *image.RGBA {
 	}
 }
 
-func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Widget, data map[string]interface{}, fg, track color.RGBA) {
+func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Widget, data map[string]interface{}, now time.Time, fg color.RGBA) {
 	bindings := make([]Binding, 0, len(widget.Series)+1)
 	if widget.Binding != nil {
 		bindings = append(bindings, *widget.Binding)
 	}
 	bindings = append(bindings, widget.Series...)
 	palette := []color.RGBA{fg, r.v2Color(r.theme.Accent2, r.accent2, 1), r.v2Color(r.theme.Accent3, r.accent3, 1)}
+	window := time.Duration(chartWindowSeconds(widget)) * time.Second
+	thickness := max(1, widget.Style.BorderWidth)
 	for seriesIndex, binding := range bindings {
 		points := r.history[bindingKey(binding)]
-		if len(points) < 2 {
-			if value, ok := resolveNumericBinding(data, binding); ok {
-				points = []historyPoint{{value: value}, {value: value}}
-			} else {
+		if len(points) < 2 && !widget.Style.TimeAxis {
+			// Not enough history to draw a line: show the current reading flat.
+			value, ok := resolveNumericBinding(data, binding)
+			if !ok {
 				continue
 			}
+			points = []historyPoint{{value: value}, {value: value}}
+		}
+		if len(points) == 0 {
+			continue
 		}
 		minimum, maximum := bindingRange(binding)
 		if binding.Min == 0 && binding.Max == 0 {
@@ -469,21 +588,27 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 				maximum = minimum + 1
 			}
 		}
+		columns := r.chartColumns(points, rect.Dx(), widget.Style.TimeAxis, window, now)
 		lineColor := palette[seriesIndex%len(palette)]
-		lastX, lastY := rect.Min.X, chartY(points[0].value, minimum, maximum, rect)
-		for index := 1; index < len(points); index++ {
-			x := rect.Min.X + index*(rect.Dx()-1)/(len(points)-1)
-			y := chartY(points[index].value, minimum, maximum, rect)
-			if widget.Type == "area" {
-				for fillX := lastX; fillX <= x; fillX++ {
-					r.line(img, fillX, max(lastY, y), fillX, rect.Max.Y-1, withAlpha(lineColor, 45), 1)
-				}
+		fillColor := withAlpha(lineColor, 45)
+		lastX, lastY := -1, 0
+		for column, value := range columns {
+			if math.IsNaN(value) {
+				lastX = -1
+				continue
 			}
-			r.line(img, lastX, lastY, x, y, lineColor, max(1, widget.Style.BorderWidth))
+			x, y := rect.Min.X+column, chartY(value, minimum, maximum, rect)
+			if widget.Type == "area" {
+				r.line(img, x, y, x, rect.Max.Y-1, fillColor, 1)
+			}
+			if lastX >= 0 {
+				r.line(img, lastX, lastY, x, y, lineColor, thickness)
+			} else {
+				r.line(img, x, y, x, y, lineColor, thickness)
+			}
 			lastX, lastY = x, y
 		}
 	}
-	_ = track
 }
 
 func chartY(value, minimum, maximum float64, rect image.Rectangle) int {
@@ -491,55 +616,109 @@ func chartY(value, minimum, maximum float64, rect image.Rectangle) int {
 	return rect.Max.Y - 1 - int(float64(rect.Dy()-1)*pct/100)
 }
 
-func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, style WidgetStyle, c color.RGBA) {
+// v2Text draws one line of text. A style with shadow_color adds a drop shadow
+// under it and one with stroke_color and stroke_width an outline around it.
+func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, style WidgetStyle, c color.RGBA, opacity float64) {
+	var paint func(dx, dy int, c color.RGBA)
+	x, y := rect.Min.X, rect.Min.Y
+	var face font.Face
 	if style.Font != "" {
-		if parsed := r.assetFonts[style.Font]; parsed != nil {
-			size := style.FontSize
-			if size <= 0 {
-				size = 24
+		face = r.fontFace(style)
+	}
+	if face != nil {
+		width := font.MeasureString(face, value).Ceil()
+		switch style.Align {
+		case "center":
+			x += (rect.Dx() - width) / 2
+		case "right":
+			x += rect.Dx() - width
+		}
+		baseline := y + face.Metrics().Ascent.Ceil()
+		paint = func(dx, dy int, c color.RGBA) {
+			drawer := font.Drawer{
+				Dst: img, Src: image.NewUniform(r.textColour(c)), Face: face,
+				Dot: fixed.P(x+dx, baseline+dy),
 			}
-			key := fmt.Sprintf("%s:%d", style.Font, size)
-			face := r.fontFaces[key]
-			if face == nil {
-				created, err := opentype.NewFace(parsed, &opentype.FaceOptions{
-					Size: float64(size), DPI: 72, Hinting: font.HintingFull,
-				})
-				if err == nil {
-					face = created
-					r.fontFaces[key] = face
+			drawer.DrawString(value)
+		}
+	} else {
+		scale := max(1, style.FontSize/8)
+		if style.FontSize == 0 {
+			scale = 2
+		}
+		width, _ := bitmapTextSize(value, scale)
+		switch style.Align {
+		case "center":
+			x += (rect.Dx() - width) / 2
+		case "right":
+			x += rect.Dx() - width
+		}
+		paint = func(dx, dy int, c color.RGBA) { r.textAt(img, x+dx, y+dy, scale, value, r.textColour(c)) }
+	}
+
+	stroke := style.StrokeWidth > 0 && style.StrokeColor != ""
+	strokeWidth := min(style.StrokeWidth, maxStrokeWidth)
+	// silhouette draws the outlined shape, or the plain text without a stroke.
+	silhouette := func(dx, dy int, c color.RGBA) {
+		if !stroke {
+			paint(dx, dy, c)
+			return
+		}
+		for oy := -strokeWidth; oy <= strokeWidth; oy++ {
+			for ox := -strokeWidth; ox <= strokeWidth; ox++ {
+				if (ox != 0 || oy != 0) && ox*ox+oy*oy <= strokeWidth*strokeWidth {
+					paint(dx+ox, dy+oy, c)
 				}
-			}
-			if face != nil {
-				width := font.MeasureString(face, value).Ceil()
-				x := rect.Min.X
-				switch style.Align {
-				case "center":
-					x += (rect.Dx() - width) / 2
-				case "right":
-					x += rect.Dx() - width
-				}
-				drawer := font.Drawer{
-					Dst: img, Src: image.NewUniform(c), Face: face,
-					Dot: fixed.P(x, rect.Min.Y+face.Metrics().Ascent.Ceil()),
-				}
-				drawer.DrawString(value)
-				return
 			}
 		}
 	}
-	scale := max(1, style.FontSize/8)
-	if style.FontSize == 0 {
-		scale = 2
+	if style.ShadowColor != "" {
+		silhouette(style.ShadowDX, style.ShadowDY, r.v2Color(style.ShadowColor, color.RGBA{}, opacity))
 	}
-	width, _ := bitmapTextSize(value, scale)
-	x := rect.Min.X
-	switch style.Align {
-	case "center":
-		x += (rect.Dx() - width) / 2
-	case "right":
-		x += rect.Dx() - width
+	if stroke {
+		silhouette(0, 0, r.v2Color(style.StrokeColor, color.RGBA{}, opacity))
 	}
-	r.textAt(img, x, rect.Min.Y, scale, value, c)
+	paint(0, 0, c)
+}
+
+// fontFace returns the cached face of a style's font asset, or nil when the
+// asset is not loaded.
+func (r *Renderer) fontFace(style WidgetStyle) font.Face {
+	parsed := r.assetFonts[style.Font]
+	if parsed == nil {
+		return nil
+	}
+	size := style.FontSize
+	if size <= 0 {
+		size = 24
+	}
+	key := fmt.Sprintf("%s:%d", style.Font, size)
+	if face := r.fontFaces[key]; face != nil {
+		return face
+	}
+	created, err := opentype.NewFace(parsed, &opentype.FaceOptions{
+		Size: float64(size), DPI: 72, Hinting: font.HintingFull,
+	})
+	if err != nil {
+		return nil
+	}
+	r.fontFaces[key] = created
+	return created
+}
+
+// premultiplied converts a colour with straight alpha to the premultiplied
+// form image/draw expects from an image.Uniform source.
+func premultiplied(c color.RGBA) color.RGBA {
+	if c.A == 255 {
+		return c
+	}
+	alpha := uint32(c.A)
+	return color.RGBA{
+		R: uint8((uint32(c.R)*alpha + 127) / 255),
+		G: uint8((uint32(c.G)*alpha + 127) / 255),
+		B: uint8((uint32(c.B)*alpha + 127) / 255),
+		A: c.A,
+	}
 }
 
 func bitmapTextSize(value string, scale int) (int, int) {
@@ -1055,6 +1234,15 @@ func formatResolvedBinding(raw interface{}, binding Binding) string {
 		if binding.MaxLength > 0 {
 			text = short(text, binding.MaxLength)
 		}
+		// A format around a text: "away since {value}" or "%s min".
+		if text != "" {
+			switch {
+			case strings.Contains(binding.Format, "{value}"):
+				text = strings.ReplaceAll(binding.Format, "{value}", text)
+			case strings.Contains(binding.Format, "%s"):
+				text = fmt.Sprintf(binding.Format, text)
+			}
+		}
 		return text
 	}
 	value, ok := numericValue(raw)
@@ -1123,7 +1311,9 @@ func percentage(value, minimum, maximum float64) float64 {
 	return clamp((value-minimum)*100/(maximum-minimum), 0, 100)
 }
 
-func drawImageCover(dst *image.RGBA, rect image.Rectangle, src *image.RGBA, opacity float64) {
+// drawImageCover scales src to cover rect, centred, and draws it over dst with
+// the theme's blend mode.
+func (r *Renderer) drawImageCover(dst *image.RGBA, rect image.Rectangle, src *image.RGBA, opacity float64) {
 	rect = rect.Intersect(dst.Bounds())
 	if rect.Empty() || src.Bounds().Empty() {
 		return
@@ -1133,46 +1323,118 @@ func drawImageCover(dst *image.RGBA, rect image.Rectangle, src *image.RGBA, opac
 	scaledW, scaledH := float64(sw)*scale, float64(sh)*scale
 	offsetX, offsetY := (scaledW-float64(rect.Dx()))/2, (scaledH-float64(rect.Dy()))/2
 	alpha := clamp(opacity, 0, 1)
+	fade := uint32(alpha*255 + 0.5)
 	for y := 0; y < rect.Dy(); y++ {
 		sy := min(sh-1, max(0, int((float64(y)+offsetY)/scale)))
 		for x := 0; x < rect.Dx(); x++ {
 			sx := min(sw-1, max(0, int((float64(x)+offsetX)/scale)))
 			source := src.RGBAAt(sx, sy)
-			source.A = uint8(float64(source.A) * alpha)
-			blendPixel(dst, rect.Min.X+x, rect.Min.Y+y, source)
+			if !r.accurateBlend {
+				// Legacy: the premultiplied pixel is blended as if it were straight.
+				source.A = uint8(float64(source.A) * alpha)
+				blendPixel(dst, rect.Min.X+x, rect.Min.Y+y, source)
+				continue
+			}
+			if fade != 255 {
+				source = color.RGBA{
+					R: uint8((uint32(source.R)*fade + 127) / 255), G: uint8((uint32(source.G)*fade + 127) / 255),
+					B: uint8((uint32(source.B)*fade + 127) / 255), A: uint8((uint32(source.A)*fade + 127) / 255),
+				}
+			}
+			switch source.A {
+			case 0:
+				continue
+			case 255:
+				dst.SetRGBA(rect.Min.X+x, rect.Min.Y+y, source)
+				continue
+			}
+			target := dst.RGBAAt(rect.Min.X+x, rect.Min.Y+y)
+			inverse := 255 - uint32(source.A)
+			over := func(top, under uint8) uint8 {
+				return uint8(min(255, uint32(top)+(uint32(under)*inverse+127)/255))
+			}
+			dst.SetRGBA(rect.Min.X+x, rect.Min.Y+y, color.RGBA{
+				R: over(source.R, target.R), G: over(source.G, target.G), B: over(source.B, target.B),
+				A: uint8(min(255, uint32(source.A)+(uint32(target.A)*inverse+127)/255)),
+			})
 		}
 	}
 }
 
-func (r *Renderer) viewSignatureV2(data map[string]interface{}, now time.Time) string {
-	values := make([]string, 0, len(r.theme.Widgets)+1)
-	values = append(values, now.Format("2006-01-02 15:04"))
-	for _, widget := range r.theme.Widgets {
-		if widget.Binding != nil {
-			if value, ok := resolveBinding(data, *widget.Binding); ok {
-				values = append(values, widget.ID+"="+fmt.Sprint(value))
+// signatureTerm is one value the V2 view signature watches: the resolved
+// value of a binding, or, for visibility conditions, whether it is truthy.
+type signatureTerm struct {
+	label   string
+	binding Binding
+	truthy  bool
+}
+
+// buildSignatureTerms lists everything that can change what a V2 theme draws:
+// the bindings of the dashboard's widgets and of the idle layout's, and the
+// conditions that show or hide them.
+func (r *Renderer) buildSignatureTerms() []signatureTerm {
+	terms := []signatureTerm{}
+	addWidgets := func(prefix string, widgets []Widget) {
+		for _, widget := range widgets {
+			id := prefix + widget.ID
+			if widget.Binding != nil {
+				terms = append(terms, signatureTerm{label: id, binding: *widget.Binding})
 			}
-		}
-		for _, binding := range widget.Series {
-			if value, ok := resolveBinding(data, binding); ok {
-				values = append(values, widget.ID+"="+fmt.Sprint(value))
+			for _, binding := range widget.Series {
+				terms = append(terms, signatureTerm{label: id, binding: binding})
 			}
-		}
-		if widget.MaxBinding != nil {
-			if value, ok := resolveBinding(data, *widget.MaxBinding); ok {
-				values = append(values, widget.ID+":max="+fmt.Sprint(value))
+			if widget.MaxBinding != nil {
+				terms = append(terms, signatureTerm{label: id + ":max", binding: *widget.MaxBinding})
 			}
-		}
-		names := make([]string, 0, len(widget.Bindings))
-		for name := range widget.Bindings {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			if value, ok := resolveBinding(data, widget.Bindings[name]); ok {
-				values = append(values, widget.ID+":"+name+"="+fmt.Sprint(value))
+			names := make([]string, 0, len(widget.Bindings))
+			for name := range widget.Bindings {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				terms = append(terms, signatureTerm{label: id + ":" + name, binding: widget.Bindings[name]})
+			}
+			if widget.VisibleIf != nil {
+				terms = append(terms, signatureTerm{label: id + ":visible_if", binding: *widget.VisibleIf, truthy: true})
 			}
 		}
 	}
+	groups := make([]string, 0, len(r.theme.Groups))
+	for name := range r.theme.Groups {
+		groups = append(groups, name)
+	}
+	sort.Strings(groups)
+	for _, name := range groups {
+		if binding := r.theme.Groups[name].VisibleIf; binding != nil {
+			terms = append(terms, signatureTerm{label: "group:" + name, binding: *binding, truthy: true})
+		}
+	}
+	addWidgets("", r.theme.Widgets)
+	if r.theme.Idle != nil {
+		addWidgets("idle:", r.theme.Idle.Widgets)
+	}
+	return terms
+}
+
+func (r *Renderer) viewSignatureV2(data map[string]interface{}, now time.Time) string {
+	if r.signatureTerms == nil {
+		r.signatureTerms = r.buildSignatureTerms()
+	}
+	values := make([]string, 0, len(r.signatureTerms)+1)
+	values = append(values, now.Format("2006-01-02 15:04"))
+	for _, term := range r.signatureTerms {
+		if term.truthy {
+			values = append(values, term.label+"="+strconv.FormatBool(bindingTruthy(data, term.binding)))
+		} else if value, ok := resolveBinding(data, term.binding); ok {
+			values = append(values, term.label+"="+fmt.Sprint(value))
+		}
+	}
 	return strings.Join(values, "\x00")
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
 }

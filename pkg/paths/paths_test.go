@@ -102,6 +102,46 @@ func TestCacheDir(t *testing.T) {
 	})
 }
 
+func TestStateDir(t *testing.T) {
+	t.Run("with XDG_STATE_HOME set", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("XDG_STATE_HOME", tmpDir)
+
+		dir, err := StateDir()
+		if err != nil {
+			t.Fatalf("StateDir() error = %v", err)
+		}
+		if expected := filepath.Join(tmpDir, "sensorpanel"); dir != expected {
+			t.Errorf("StateDir() = %q, want %q", dir, expected)
+		}
+	})
+
+	t.Run("without XDG_STATE_HOME", func(t *testing.T) {
+		t.Setenv("XDG_STATE_HOME", "")
+
+		dir, err := StateDir()
+		if err != nil {
+			t.Fatalf("StateDir() error = %v", err)
+		}
+		if !strings.HasSuffix(dir, filepath.Join(".local", "state", "sensorpanel")) {
+			t.Errorf("StateDir() = %q, want suffix %q", dir, filepath.Join(".local", "state", "sensorpanel"))
+		}
+	})
+}
+
+func TestEnsureStateDir(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", tmpDir)
+
+	dir, err := EnsureStateDir()
+	if err != nil {
+		t.Fatalf("EnsureStateDir() error = %v", err)
+	}
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		t.Fatalf("state directory %q was not created: %v", dir, err)
+	}
+}
+
 func TestThemesDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", tmpDir)
