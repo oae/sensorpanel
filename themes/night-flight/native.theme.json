@@ -14,6 +14,10 @@
   "panel": "#171634",
   "panel_line": "#424568",
   "canvas": {"width": 462, "height": 1920},
+  "variants": {"default": "aviator", "options": {
+    "aviator": {"label": "Aviator"},
+    "wanderer": {"label": "Wanderer", "background_sequence_path": "assets/variants/wanderer/background", "assets": {"idle-background": "assets/variants/wanderer/idle-background.jpg"}}
+  }},
   "background_sequence": {"path": "assets/background", "pattern": "frame_%04d.jpg", "frames": 144, "fps": 24, "opacity": 1.0, "cache": "memory"},
   "performance": {"profile": "balanced", "target_fps": 1, "active_fps": 24, "idle_fps": 1, "idle_timeout_seconds": 20, "jpeg_quality": 80, "prefetch_frames": 1, "jpeg_encoder": "auto"},
   "groups": {"alert": {"visible_if": {"provider": "external", "field": "alert_count"}}, "agents": {"visible_if": {"provider": "external", "field": "agents_waiting"}}},
