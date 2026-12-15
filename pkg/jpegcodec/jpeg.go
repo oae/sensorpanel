@@ -27,11 +27,25 @@ type Encoder interface {
 	Close() error
 }
 
+// SizedEncoder is an Encoder that also encodes images smaller than its
+// configured size, with the same settings and tables.
+type SizedEncoder interface {
+	Encoder
+	EncodeSized(*image.RGBA) ([]byte, error)
+}
+
 // Decoder decodes a fixed-size JPEG stream into a caller-owned RGBA buffer.
 type Decoder interface {
 	Name() string
 	DecodeInto([]byte, *image.RGBA) error
 	Close() error
+}
+
+// SizedDecoder is a Decoder that also decodes JPEGs of other sizes, into an
+// image of exactly the JPEG's size.
+type SizedDecoder interface {
+	Decoder
+	DecodeSized([]byte, *image.RGBA) error
 }
 
 // NewEncoder creates a reusable encoder. auto prefers TurboJPEG when the
@@ -118,6 +132,17 @@ func (e *stdlibEncoder) Encode(img *image.RGBA) ([]byte, error) {
 	return e.buffer.Bytes(), nil
 }
 
+func (e *stdlibEncoder) EncodeSized(img *image.RGBA) ([]byte, error) {
+	if img == nil || img.Rect.Empty() || img.Rect.Dx() > e.width || img.Rect.Dy() > e.height {
+		return nil, fmt.Errorf("JPEG RGBA image does not fit %dx%d", e.width, e.height)
+	}
+	e.buffer.Reset()
+	if err := jpeg.Encode(&e.buffer, img, &e.options); err != nil {
+		return nil, err
+	}
+	return e.buffer.Bytes(), nil
+}
+
 func (e *stdlibEncoder) Close() error {
 	e.buffer.Reset()
 	return nil
@@ -141,6 +166,21 @@ func (d *stdlibDecoder) DecodeInto(data []byte, dst *image.RGBA) error {
 	if src.Bounds().Dx() != d.width || src.Bounds().Dy() != d.height {
 		return fmt.Errorf("JPEG dimensions = %dx%d, expected %dx%d",
 			src.Bounds().Dx(), src.Bounds().Dy(), d.width, d.height)
+	}
+	draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Src)
+	return nil
+}
+
+func (d *stdlibDecoder) DecodeSized(data []byte, dst *image.RGBA) error {
+	if dst == nil || dst.Rect.Empty() || dst.Rect.Min != (image.Point{}) {
+		return fmt.Errorf("cannot decode into an empty RGBA image")
+	}
+	src, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	if src.Bounds().Size() != dst.Rect.Size() {
+		return fmt.Errorf("JPEG dimensions = %v, expected %v", src.Bounds().Size(), dst.Rect.Size())
 	}
 	draw.Draw(dst, dst.Bounds(), src, src.Bounds().Min, draw.Src)
 	return nil

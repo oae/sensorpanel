@@ -148,18 +148,31 @@ func newTurboEncoder(config Config) (Encoder, error) {
 func (e *turboEncoder) Name() string { return "turbo" }
 
 func (e *turboEncoder) Encode(img *image.RGBA) ([]byte, error) {
-	if e.closed || e.handle == nil {
-		return nil, fmt.Errorf("TurboJPEG encoder is closed")
-	}
 	if err := validateRGBA(img, e.width, e.height); err != nil {
 		return nil, err
+	}
+	return e.encode(img)
+}
+
+// EncodeSized encodes an image no larger than the configured size.
+func (e *turboEncoder) EncodeSized(img *image.RGBA) ([]byte, error) {
+	if img == nil || img.Rect.Empty() || img.Rect.Min != (image.Point{}) ||
+		img.Rect.Dx() > e.width || img.Rect.Dy() > e.height {
+		return nil, fmt.Errorf("JPEG RGBA image does not fit %dx%d", e.width, e.height)
+	}
+	return e.encode(img)
+}
+
+func (e *turboEncoder) encode(img *image.RGBA) ([]byte, error) {
+	if e.closed || e.handle == nil {
+		return nil, fmt.Errorf("TurboJPEG encoder is closed")
 	}
 	var outputSize C.ulong
 	rc := C.sensorpanel_tj_encoder_compress(
 		e.handle,
 		(*C.uchar)(unsafe.Pointer(&img.Pix[0])),
-		C.int(e.width),
-		C.int(e.height),
+		C.int(img.Rect.Dx()),
+		C.int(img.Rect.Dy()),
 		C.int(img.Stride),
 		C.int(e.quality),
 		&outputSize,
@@ -195,26 +208,39 @@ func newTurboDecoder(config Config) (Decoder, error) {
 func (d *turboDecoder) Name() string { return "turbo" }
 
 func (d *turboDecoder) DecodeInto(data []byte, dst *image.RGBA) error {
+	if err := validateRGBA(dst, d.width, d.height); err != nil {
+		return err
+	}
+	return d.decode(data, dst)
+}
+
+// DecodeSized decodes a JPEG of exactly dst's size.
+func (d *turboDecoder) DecodeSized(data []byte, dst *image.RGBA) error {
+	if dst == nil || dst.Rect.Empty() || dst.Rect.Min != (image.Point{}) ||
+		len(dst.Pix) < (dst.Rect.Dy()-1)*dst.Stride+dst.Rect.Dx()*4 {
+		return fmt.Errorf("cannot decode into an empty RGBA image")
+	}
+	return d.decode(data, dst)
+}
+
+func (d *turboDecoder) decode(data []byte, dst *image.RGBA) error {
 	if d.closed || d.handle == nil {
 		return fmt.Errorf("TurboJPEG decoder is closed")
 	}
 	if len(data) == 0 {
 		return fmt.Errorf("cannot decode empty JPEG")
 	}
-	if err := validateRGBA(dst, d.width, d.height); err != nil {
-		return err
-	}
 	rc := C.sensorpanel_tj_decoder_decompress(
 		d.handle,
 		(*C.uchar)(unsafe.Pointer(&data[0])),
 		C.ulong(len(data)),
 		(*C.uchar)(unsafe.Pointer(&dst.Pix[0])),
-		C.int(d.width),
-		C.int(d.height),
+		C.int(dst.Rect.Dx()),
+		C.int(dst.Rect.Dy()),
 		C.int(dst.Stride),
 	)
 	if rc == -2 {
-		return fmt.Errorf("TurboJPEG dimensions do not match %dx%d", d.width, d.height)
+		return fmt.Errorf("TurboJPEG dimensions do not match %dx%d", dst.Rect.Dx(), dst.Rect.Dy())
 	}
 	if rc != 0 {
 		return fmt.Errorf("TurboJPEG decode failed: %s", C.GoString(C.sensorpanel_tj_decoder_error(d.handle)))
