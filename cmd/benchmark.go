@@ -231,6 +231,9 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	if err := render.LoadBackgroundSequence(t.Path); err != nil {
 		return err
 	}
+	if err := render.LoadAssets(t.Path); err != nil {
+		return err
+	}
 	targetFPS := options.TargetFPS
 	if options.Mode == "idle" && !options.TargetOverridden && nativeTheme.Performance.IdleFPS > 0 {
 		targetFPS = nativeTheme.Performance.IdleFPS

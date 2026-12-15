@@ -256,6 +256,9 @@ var themeSnapshotNativeCmd = &cobra.Command{
 		if err := render.LoadBackgroundSequence(t.Path); err != nil {
 			fmt.Printf("Warning: failed to load native background sequence: %v\n", err)
 		}
+		if err := render.LoadAssets(t.Path); err != nil {
+			fmt.Printf("Warning: failed to load native assets: %v\n", err)
+		}
 		collector := sensors.NewCollector(&sensors.Config{})
 		collector.CollectAll()
 		time.Sleep(100 * time.Millisecond)
