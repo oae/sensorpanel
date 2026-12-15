@@ -38,7 +38,7 @@ func openConfiguredDevice() (*panel.Device, error) {
 var panelCmd = &cobra.Command{
 	Use:   "panel",
 	Short: "Control the USB display panel",
-	Long:  `Commands for controlling the AX206 USB display panel hardware.`,
+	Long:  `Commands for controlling the USB display panel hardware.`,
 }
 
 var panelStatusCmd = &cobra.Command{

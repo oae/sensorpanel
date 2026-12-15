@@ -25,9 +25,10 @@ var benchmarkCmd = &cobra.Command{
 	Short: "Run FPS benchmark on the panel",
 	Long: `Runs a frame rate benchmark by sending frames to the panel as fast as possible.
 
-The USB Full Speed (12 Mbps) connection limits maximum throughput to about
-500 KB/s, which translates to approximately 1.67 FPS for the 480x320 display
-(307,200 bytes per frame).`,
+Throughput depends on the panel: AX206/QTKeJi displays (480x320, RGB565) are
+limited by USB Full Speed (12 Mbps, roughly 500 KB/s, about 1.67 FPS for a full
+frame), while Thermalright Trofeo Vision displays (1920x462) receive JPEG
+frames over USB bulk transfers.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		frames, _ := cmd.Flags().GetInt("frames")
 		warmup, _ := cmd.Flags().GetInt("warmup")

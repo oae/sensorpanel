@@ -9,13 +9,16 @@ import (
 
 var rootCmd = &cobra.Command{
 	Use:   "sensorpanel",
-	Short: "Control AX206 USB display panels",
-	Long: `sensorpanel is a CLI tool for controlling AX206-based USB display panels.
+	Short: "Drive USB LCD sensor panels",
+	Long: `sensorpanel is a CLI tool for driving USB LCD sensor panels.
 
-These cheap USB displays (often sold as AIDA64-compatible) can be used
-as sensor panels to show system metrics like CPU, GPU, RAM, and network stats.
+These displays (often sold as AIDA64-compatible) can be used as sensor panels
+to show system metrics like CPU, GPU, RAM, and network stats.
 
-Supported: AX206-based displays (480x320, RGB565)
+Supported:
+  - AX206/QTKeJi displays (480x320, RGB565)
+  - Thermalright Trofeo Vision LY displays (1920x462, JPEG over USB bulk)
+  - unrecognized devices fall back to a generic profile (QTKeJi protocol, 480x320)
 
 Before first use, run 'sensorpanel device select' to choose your display.`,
 }
