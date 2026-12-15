@@ -217,6 +217,7 @@ type chartScratch struct {
 	count []int
 	time  []float64 // sum of sample times in a column, in seconds
 	value []float64 // the column's value, NaN when it has no data
+	eased []float64 // value after smoothing
 }
 
 func (c *chartScratch) reset(width int) {
@@ -287,6 +288,62 @@ func (r *Renderer) chartColumns(points []historyPoint, width int, timeAxis bool,
 	return c.value
 }
 
+// smoothColumns replaces each column with the mean of the columns within
+// radius on either side that have a value, using a running sum so the cost
+// does not grow with the radius. Columns without a value stay NaN. The result
+// is a scratch buffer, valid until the next call.
+func (c *chartScratch) smoothColumns(columns []float64, radius int) []float64 {
+	if radius <= 0 || len(columns) == 0 {
+		return columns
+	}
+	width := len(columns)
+	if cap(c.eased) < width {
+		c.eased = make([]float64, width)
+	}
+	c.eased = c.eased[:width]
+	sum, count := 0.0, 0
+	add := func(x int, sign int) {
+		if x < 0 || x >= width || math.IsNaN(columns[x]) {
+			return
+		}
+		sum += float64(sign) * columns[x]
+		count += sign
+	}
+	for x := 0; x < radius && x < width; x++ {
+		add(x, 1)
+	}
+	for x := 0; x < width; x++ {
+		add(x+radius, 1)
+		add(x-radius-1, -1)
+		if math.IsNaN(columns[x]) || count == 0 {
+			c.eased[x] = math.NaN()
+			continue
+		}
+		c.eased[x] = sum / float64(count)
+	}
+	return c.eased
+}
+
+// smoothRadius is how many columns on each side style.smooth_seconds spans
+// on a chart of the given width.
+func smoothRadius(widget Widget, width int) int {
+	if widget.Style.SmoothSeconds <= 0 || width <= 0 {
+		return 0
+	}
+	perColumn := float64(chartWindowSeconds(widget)) / float64(width)
+	if !widget.Style.TimeAxis || perColumn <= 0 {
+		return 0
+	}
+	return int(math.Round(widget.Style.SmoothSeconds / perColumn / 2))
+}
+
+// plotColumns is chartColumns followed by the widget's smoothing.
+func (r *Renderer) plotColumns(widget Widget, points []historyPoint, width int, now time.Time) []float64 {
+	window := time.Duration(chartWindowSeconds(widget)) * time.Second
+	columns := r.chartColumns(points, width, widget.Style.TimeAxis, window, now)
+	return r.chart.smoothColumns(columns, smoothRadius(widget, width))
+}
+
 // FillDemoHistory fills every plotted series with a smooth made-up curve
 // covering its window, ending at now. It exists for theme previews, where no
 // real history has been recorded yet.
@@ -352,6 +409,17 @@ func (r *Renderer) windowMax(widget Widget, now time.Time) (float64, bool) {
 	}
 	bindings = append(bindings, widget.Series...)
 	best, found := 0.0, false
+	if radius := smoothRadius(widget, widget.Rect.Width); radius > 0 {
+		// A smoothed chart scales to the line it draws, not to raw spikes.
+		for _, binding := range bindings {
+			for _, value := range r.plotColumns(widget, r.history[bindingKey(binding)], widget.Rect.Width, now) {
+				if !math.IsNaN(value) && (!found || value > best) {
+					best, found = value, true
+				}
+			}
+		}
+		return best, found
+	}
 	for _, binding := range bindings {
 		points := r.history[bindingKey(binding)]
 		// Samples are in time order: walk back from the newest and stop at

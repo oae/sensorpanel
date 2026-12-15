@@ -233,6 +233,9 @@ Widgets with `visible_if` or `group` are never baked into the static layer.
   `font_size` and `track_color` (default: the text colour, faded); one widget
   of a group is enough. The window maximum is read from the end of the stored
   history, once per chart and frame.
+  `style.smooth_seconds` (time-axis charts) draws a centred rolling average
+  over about that many seconds, so bursty load reads as a trend instead of a
+  row of spikes; an auto-scaled chart then scales to the smoothed line.
 - `value` widgets show string bindings as text; `format` may use `{value}` or
   `%s` for strings. An empty string draws nothing.
 

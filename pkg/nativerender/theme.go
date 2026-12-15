@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"image/color"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -147,6 +148,10 @@ type WidgetStyle struct {
 	AutoMaxFloor float64 `json:"auto_max_floor,omitempty"`
 	ScaleGroup   string  `json:"scale_group,omitempty"`
 	ScaleLabel   bool    `json:"scale_label,omitempty"`
+	// SmoothSeconds draws a time-axis chart as a centred rolling average over
+	// about this many seconds, so bursty load reads as a trend. Auto-scaling
+	// then follows the smoothed line.
+	SmoothSeconds float64 `json:"smooth_seconds,omitempty"`
 }
 
 // Widget is one layer on a V2 freeform canvas.
@@ -480,6 +485,9 @@ func validateStyle(widget Widget) error {
 	}
 	if style.MarkerOverhang < 0 || style.MarkerOverhang > 64 {
 		return fmt.Errorf("widget %q marker_overhang must be 0-64", widget.ID)
+	}
+	if style.SmoothSeconds < 0 || style.SmoothSeconds > MaxHistorySeconds || math.IsNaN(style.SmoothSeconds) {
+		return fmt.Errorf("widget %q smooth_seconds must be 0-%d", widget.ID, MaxHistorySeconds)
 	}
 	if style.SegmentGap < 0 {
 		return fmt.Errorf("widget %q segment_gap must not be negative", widget.ID)

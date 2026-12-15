@@ -1490,3 +1490,43 @@ func TestAutoMaxChartFillsTheHeightAndDrawsItsLabel(t *testing.T) {
 		t.Error("scale_label drew nothing in the chart's corner")
 	}
 }
+
+func TestSmoothColumnsAveragesNeighboursAndKeepsGaps(t *testing.T) {
+	var c chartScratch
+	nan := math.NaN()
+	got := c.smoothColumns([]float64{0, 0, 30, 0, 0, nan, 10}, 1)
+	want := []float64{0, 10, 10, 10, 0, nan, 10}
+	for i := range want {
+		if math.IsNaN(want[i]) != math.IsNaN(got[i]) || (!math.IsNaN(want[i]) && math.Abs(got[i]-want[i]) > 1e-9) {
+			t.Fatalf("smoothColumns = %v, want %v", got, want)
+		}
+	}
+	if same := c.smoothColumns([]float64{1, 2}, 0); same[0] != 1 || same[1] != 2 {
+		t.Errorf("radius 0 changed the columns: %v", same)
+	}
+}
+
+func TestSmoothedChartScalesToTheSmoothedLine(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	theme := autoScaleTheme(10, "")
+	theme.Widgets[0].Style.SmoothSeconds = 60
+	r := New(theme, 120, 100)
+	for i := 0; i <= 100; i++ {
+		load := 8.0
+		if i == 50 {
+			load = 90 // one spike
+		}
+		r.RecordSnapshot(cpuLoad(load), now.Add(-time.Duration(100-i)*time.Second))
+	}
+	if got := r.chartCeiling(r.theme.Widgets[0], 100, now); got >= 100 {
+		t.Errorf("a single spike set a smoothed chart's ceiling to %v", got)
+	}
+	if err := theme.Validate(); err != nil {
+		t.Fatalf("smoothed theme rejected: %v", err)
+	}
+	bad := autoScaleTheme(10, "")
+	bad.Widgets[0].Style.SmoothSeconds = -1
+	if err := bad.Validate(); err == nil {
+		t.Error("negative smooth_seconds was accepted")
+	}
+}

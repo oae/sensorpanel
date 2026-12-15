@@ -596,7 +596,6 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 	}
 	bindings = append(bindings, widget.Series...)
 	palette := []color.RGBA{fg, r.v2Color(r.theme.Accent2, r.accent2, 1), r.v2Color(r.theme.Accent3, r.accent3, 1)}
-	window := time.Duration(chartWindowSeconds(widget)) * time.Second
 	thickness := max(1, widget.Style.BorderWidth)
 	// An auto-scaled chart shares one top across its series (and group).
 	autoTop, autoScaled := 0.0, false
@@ -633,7 +632,7 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 		if autoScaled && (binding.Min != 0 || binding.Max != 0) {
 			maximum = autoTop
 		}
-		columns := r.chartColumns(points, rect.Dx(), widget.Style.TimeAxis, window, now)
+		columns := r.plotColumns(widget, points, rect.Dx(), now)
 		lineColor := palette[seriesIndex%len(palette)]
 		fillColor := withAlpha(lineColor, 45)
 		lastX, lastY := -1, 0
