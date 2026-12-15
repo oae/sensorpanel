@@ -306,7 +306,7 @@ func (s *Server) handleThemes(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"active": active, "themes": themes})
+		writeJSON(w, http.StatusOK, map[string]any{"active": active, "themes": themes, "bundled": theme.BundledNotInstalled()})
 	case http.MethodPost:
 		var request struct {
 			Name      string `json:"name"`

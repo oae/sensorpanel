@@ -168,7 +168,7 @@ class SensorPanelClient {
     // Check for ?ws=PORT query param first
     const params = new URLSearchParams(window.location.search);
     const wsPortParam = params.get("ws");
-    
+
     if (wsPortParam) {
       const port = parseInt(wsPortParam, 10);
       if (!isNaN(port)) {

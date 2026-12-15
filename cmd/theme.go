@@ -27,13 +27,20 @@ var themeCmd = &cobra.Command{
 	Short: "Manage display themes",
 	Long: `Commands for creating, listing, and selecting themes.
 
-Themes are web-based (React/HTML/CSS) and rendered using a headless browser.
-Theme files are stored in ~/.local/share/sensorpanel/themes/`,
+A theme is a directory that can hold a native definition (native.theme.json,
+drawn by the built-in Go renderer, no browser needed), a web build (dist/,
+React/HTML/CSS rendered by headless Chrome), or both. 'sensorpanel run' picks
+the native renderer when native.theme.json exists; override it with
+--renderer native|chrome.
+
+Installed themes live in the sensorpanel data directory (see 'theme path',
+~/.local/share/sensorpanel/themes/ by default). Themes bundled with
+sensorpanel are installed there the first time they are selected or used.`,
 }
 
 var themeListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List installed themes",
+	Short: "List installed and bundled themes",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		themes, err := theme.List()
 		if err != nil {
@@ -43,25 +50,46 @@ var themeListCmd = &cobra.Command{
 		// Get current theme from config
 		currentTheme, _ := config.GetTheme()
 
-		if len(themes) == 0 {
+		bundled := theme.BundledNotInstalled()
+		if len(themes) == 0 && len(bundled) == 0 {
 			fmt.Println("No themes installed.")
 			fmt.Println("Use 'sensorpanel theme create <name>' to create one.")
 			return nil
 		}
 
-		fmt.Println("=== Installed Themes ===")
-		for _, t := range themes {
-			marker := "  "
-			if t.Name == currentTheme {
-				marker = "* "
+		if len(themes) > 0 {
+			fmt.Println("=== Installed Themes ===")
+			for _, t := range themes {
+				marker := "  "
+				if t.Name == currentTheme {
+					marker = "* "
+				}
+				status := ""
+				switch {
+				case t.HasNative && t.HasDist:
+					status = " (native, web)"
+				case t.HasNative:
+					status = " (native)"
+				case t.HasDist:
+					status = " (web)"
+				default:
+					status = " (web, not built)"
+				}
+				fmt.Printf("%s%s - %s%s\n", marker, t.Name, t.Metadata.Description, status)
 			}
-			status := ""
-			if !t.HasDist {
-				status = " (not built)"
-			}
-			fmt.Printf("%s%s - %s%s\n", marker, t.Name, t.Metadata.Description, status)
+			fmt.Println()
 		}
-		fmt.Println()
+		if len(bundled) > 0 {
+			fmt.Println("=== Bundled Themes (installed on first select) ===")
+			for _, name := range bundled {
+				marker := "  "
+				if name == currentTheme {
+					marker = "* "
+				}
+				fmt.Printf("%s%s (bundled)\n", marker, name)
+			}
+			fmt.Println()
+		}
 		fmt.Println("* = active theme")
 
 		return nil
@@ -70,16 +98,18 @@ var themeListCmd = &cobra.Command{
 
 var themeCreateCmd = &cobra.Command{
 	Use:   "create <name>",
-	Short: "Create a new theme from template",
-	Long: `Create a new theme with React template.
+	Short: "Create a new web theme from template",
+	Long: `Create a new web (React + TypeScript) theme, rendered by headless Chrome.
 
 This creates a new theme directory with:
-  - package.json  - Theme metadata and dependencies
-  - src/          - React source files
-  - dist/         - Pre-built output (works immediately)
-  - vite.config.js - Build configuration
+  - package.json   - Theme metadata and dependencies
+  - src/           - React source files
+  - lib/sensorpanel/ - Sensor SDK (hooks and WebSocket client)
+  - dist/          - Pre-built output (works immediately)
+  - vite.config.ts - Build configuration
 
-You can customize the theme by editing files in src/ and running 'npm run build'.`,
+You can customize the theme by editing files in src/ and running 'npm run build'.
+For a native theme (no browser), add a native.theme.json; see the README.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -112,7 +142,10 @@ You can customize the theme by editing files in src/ and running 'npm run build'
 var themeSelectCmd = &cobra.Command{
 	Use:   "select <name>",
 	Short: "Select a theme to use",
-	Args:  cobra.ExactArgs(1),
+	Long: `Select the theme used by 'sensorpanel run'.
+
+A bundled theme that is not installed yet is installed first.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
 
@@ -125,7 +158,7 @@ var themeSelectCmd = &cobra.Command{
 			return err
 		}
 
-		if !t.HasDist {
+		if !t.HasDist && !t.HasNative {
 			fmt.Printf("Warning: Theme '%s' has not been built.\n", name)
 			fmt.Printf("Run 'cd %s && npm run build' first.\n", t.Path)
 		}
@@ -141,8 +174,10 @@ var themeSelectCmd = &cobra.Command{
 
 var themePreviewCmd = &cobra.Command{
 	Use:   "preview [name]",
-	Short: "Preview a theme in the browser",
-	Long: `Open a theme in the default web browser for preview.
+	Short: "Preview a web theme in the browser",
+	Long: `Open a theme's web build (dist/) in the default web browser for preview.
+
+Native themes have no web build; use 'theme snapshot-native' for those.
 
 If no name is provided, previews the currently selected theme.
 The preview shows mock sensor data that updates in real-time.`,
@@ -223,7 +258,9 @@ var themeSnapshotNativeOutput string
 var themeSnapshotNativeCmd = &cobra.Command{
 	Use:   "snapshot-native [name]",
 	Short: "Render a native theme snapshot to PNG",
-	Args:  cobra.MaximumNArgs(1),
+	Long: `Render one frame of a native theme (native.theme.json) with live sensor
+data to a PNG file, without a display attached. Defaults to the selected theme.`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		themeName := ""
 		if len(args) > 0 {
@@ -285,7 +322,7 @@ var (
 
 var themeDevCmd = &cobra.Command{
 	Use:   "dev [name]",
-	Short: "Start development server with live sensor data",
+	Short: "Start web theme development server with live sensor data",
 	Long: `Start a complete theme development environment with one command.
 
 This automatically:
@@ -386,8 +423,8 @@ Press Ctrl+C to stop all servers.`,
 
 var themeBuildCmd = &cobra.Command{
 	Use:   "build [name]",
-	Short: "Build a theme for production",
-	Long: `Build a theme for production use.
+	Short: "Build a web theme for production",
+	Long: `Build a web theme for production use.
 
 This runs the theme's build script (usually via Vite) to produce
 optimized static files in the dist/ directory.
@@ -430,16 +467,17 @@ If no name is provided, builds the currently selected theme.`,
 
 var themeBrowserCmd = &cobra.Command{
 	Use:   "browser",
-	Short: "Manage headless browser for theme rendering",
+	Short: "Manage headless browser for web theme rendering",
 }
 
 var themeBrowserInstallCmd = &cobra.Command{
 	Use:   "install",
-	Short: "Download headless Chrome for theme rendering",
-	Long: `Download Chrome for Testing to render themes.
+	Short: "Download headless Chrome for web theme rendering",
+	Long: `Download Chrome for Testing to render web themes.
 
 This downloads a portable Chrome binary to ~/.cache/sensorpanel/browser/
-The browser is used to render web-based themes to images for the display.
+The browser renders web themes (dist/) to images for the display. Native
+themes (native.theme.json, --renderer native) do not need it.
 
 If you have Chrome/Chromium already installed, this is optional.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -527,7 +565,7 @@ var themeSDKCmd = &cobra.Command{
 
 var themeSDKUpdateCmd = &cobra.Command{
 	Use:   "update [name]",
-	Short: "Update theme SDK to latest version",
+	Short: "Update a web theme's SDK to the latest version",
 	Long: `Update the sensorpanel SDK files in a theme to the latest version.
 
 This updates the lib/sensorpanel/ directory with the latest SDK files

@@ -72,7 +72,7 @@ func List() ([]Theme, error) {
 			continue
 		}
 
-		theme, err := Load(entry.Name())
+		theme, err := load(entry.Name())
 		if err != nil {
 			// Skip invalid themes
 			continue
@@ -83,8 +83,21 @@ func List() ([]Theme, error) {
 	return themes, nil
 }
 
-// Load loads a theme by name.
+// Load loads a theme by name. A theme that ships inside the binary but is not
+// installed yet is installed first (an existing directory is never touched).
 func Load(name string) (*Theme, error) {
+	t, err := load(name)
+	if errors.Is(err, ErrThemeNotFound) && IsBundled(name) {
+		if err := InstallBundled(name); err != nil && !errors.Is(err, ErrThemeExists) {
+			return nil, err
+		}
+		return load(name)
+	}
+	return t, err
+}
+
+// load loads an installed theme without installing bundled ones.
+func load(name string) (*Theme, error) {
 	themeDir, err := paths.ThemeDir(name)
 	if err != nil {
 		return nil, err
@@ -148,7 +161,7 @@ func Load(name string) (*Theme, error) {
 
 // Exists checks if a theme exists.
 func Exists(name string) bool {
-	_, err := Load(name)
+	_, err := load(name)
 	return err == nil
 }
 
