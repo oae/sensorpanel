@@ -204,6 +204,13 @@ Widgets with `visible_if` or `group` are never baked into the static layer.
 
 - Bar `style`: `segments` (0-200; 0 is a solid bar), `segment_gap` (pixels,
   at least 0), `direction` (`"right"` default or `"up"`).
+- Bar marker: a bar with `marker_binding` (a binding like `max_binding`; same
+  `min`/`max` as the bar's own binding) draws a tick at that value, after the
+  fill. Style `marker_color` (default the text color), `marker_width` (pixels,
+  0-32, default 2) and `marker_overhang` (0-64 pixels the tick sticks out past
+  the bar on both sides, default 0). The tick stays inside the bar's length.
+  Use it for a target or an even-pace position. A marker whose value is
+  missing is not drawn.
 - Text `style`: `shadow_color`, `shadow_dx`, `shadow_dy` (offsets within +-64),
   `stroke_color`, `stroke_width` (0-8), `ellipsis` (true cuts text wider than
   the widget's rect and ends it with "…", measured in pixels with the widget's

@@ -412,6 +412,12 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 			}
 		}
 		r.drawV2Bar(img, rect, widget.Style, percentage(value, minimum, maximum), fg, track)
+		if widget.MarkerBinding != nil {
+			if marked, found := resolveNumericBinding(data, *widget.MarkerBinding); found {
+				marker := r.v2Color(widget.Style.MarkerColor, r.text, opacity)
+				r.drawV2BarMarker(img, rect, widget.Style, percentage(marked, minimum, maximum), marker)
+			}
+		}
 	case "gauge":
 		minimum, maximum := bindingRange(binding)
 		size := min(rect.Dx(), rect.Dy())
@@ -464,6 +470,34 @@ func (r *Renderer) drawV2Bar(img *image.RGBA, rect image.Rectangle, style Widget
 		}
 		r.roundedRect(img, segment, style.Radius, c)
 	}
+}
+
+// drawV2BarMarker draws a tick across a bar at pct percent of its length,
+// style.marker_width pixels wide (default 2) and sticking out
+// style.marker_overhang pixels past the bar on both sides. It goes on top of
+// the fill and stays inside the bar's length.
+func (r *Renderer) drawV2BarMarker(img *image.RGBA, rect image.Rectangle, style WidgetStyle, pct float64, c color.RGBA) {
+	width := style.MarkerWidth
+	if width <= 0 {
+		width = 2
+	}
+	over := max(0, style.MarkerOverhang)
+	up := style.Direction == "up"
+	length := rect.Dx()
+	if up {
+		length = rect.Dy()
+	}
+	offset := int(math.Round(float64(length)*pct/100)) - width/2
+	offset = max(0, min(offset, length-width))
+	var tick image.Rectangle
+	if up {
+		top := rect.Max.Y - offset - width
+		tick = image.Rect(rect.Min.X-over, top, rect.Max.X+over, top+width)
+	} else {
+		left := rect.Min.X + offset
+		tick = image.Rect(left, rect.Min.Y-over, left+width, rect.Max.Y+over)
+	}
+	r.roundedRect(img, tick, min(width, 2)/2, c)
 }
 
 func (r *Renderer) roundedRect(img *image.RGBA, rect image.Rectangle, radius int, fill color.RGBA) {
@@ -1413,6 +1447,9 @@ func (r *Renderer) buildSignatureTerms() []signatureTerm {
 			}
 			if widget.MaxBinding != nil {
 				terms = append(terms, signatureTerm{label: id + ":max", binding: *widget.MaxBinding})
+			}
+			if widget.MarkerBinding != nil {
+				terms = append(terms, signatureTerm{label: id + ":marker", binding: *widget.MarkerBinding})
 			}
 			names := make([]string, 0, len(widget.Bindings))
 			for name := range widget.Bindings {

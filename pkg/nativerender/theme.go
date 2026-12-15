@@ -116,6 +116,12 @@ type WidgetStyle struct {
 	Segments   int    `json:"segments,omitempty"`
 	SegmentGap int    `json:"segment_gap,omitempty"`
 	Direction  string `json:"direction,omitempty"`
+	// Bars with a marker_binding draw a tick at that value, after the fill:
+	// MarkerWidth pixels wide (default 2), MarkerOverhang pixels longer than
+	// the bar on both sides, in MarkerColor (default the text color).
+	MarkerColor    string `json:"marker_color,omitempty"`
+	MarkerWidth    int    `json:"marker_width,omitempty"`
+	MarkerOverhang int    `json:"marker_overhang,omitempty"`
 
 	// Text: a drop shadow offset by ShadowDX/ShadowDY and an outline of
 	// StrokeWidth pixels.
@@ -152,6 +158,7 @@ type Widget struct {
 	Binding        *Binding           `json:"binding,omitempty"`
 	Bindings       map[string]Binding `json:"bindings,omitempty"`
 	MaxBinding     *Binding           `json:"max_binding,omitempty"`
+	MarkerBinding  *Binding           `json:"marker_binding,omitempty"`
 	Series         []Binding          `json:"series,omitempty"`
 	HistorySeconds int                `json:"history_seconds,omitempty"`
 	Style          WidgetStyle        `json:"style,omitempty"`
@@ -400,6 +407,14 @@ func (t *Theme) validateWidgets(widgets []Widget, label string) error {
 				return fmt.Errorf("widget %q maximum: %w", widget.ID, err)
 			}
 		}
+		if widget.MarkerBinding != nil {
+			if widget.Type != "bar" {
+				return fmt.Errorf("widget %q: marker_binding is only for bars", widget.ID)
+			}
+			if err := validateBinding(*widget.MarkerBinding); err != nil {
+				return fmt.Errorf("widget %q marker: %w", widget.ID, err)
+			}
+		}
 		for name, binding := range widget.Bindings {
 			if name == "" {
 				return fmt.Errorf("widget %q has an empty template binding name", widget.ID)
@@ -449,6 +464,12 @@ func validateStyle(widget Widget) error {
 	style := widget.Style
 	if style.Segments < 0 || style.Segments > maxSegments {
 		return fmt.Errorf("widget %q segments must be 0-%d", widget.ID, maxSegments)
+	}
+	if style.MarkerWidth < 0 || style.MarkerWidth > 32 {
+		return fmt.Errorf("widget %q marker_width must be 0-32", widget.ID)
+	}
+	if style.MarkerOverhang < 0 || style.MarkerOverhang > 64 {
+		return fmt.Errorf("widget %q marker_overhang must be 0-64", widget.ID)
 	}
 	if style.SegmentGap < 0 {
 		return fmt.Errorf("widget %q segment_gap must not be negative", widget.ID)

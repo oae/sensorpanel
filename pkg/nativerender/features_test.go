@@ -1318,3 +1318,65 @@ func TestTextEllipsisStaysInsideTheRect(t *testing.T) {
 	short := drawTextWith(r, WidgetStyle{FontSize: 16, Ellipsis: true}, "Ab1")
 	assertSamePixels(t, "short text is untouched", drawTextWith(r, WidgetStyle{FontSize: 16}, "Ab1").Pix, short.Pix, 120, 60)
 }
+
+func TestBarMarker(t *testing.T) {
+	r := New(&Theme{Layout: "freeform_v2"}, 100, 100)
+	mark := color.RGBA{0, 255, 0, 255}
+	rect := image.Rect(10, 20, 110, 30)
+	img := image.NewRGBA(image.Rect(0, 0, 120, 50))
+	// 50 % of a 100 px bar, 4 px wide, 3 px overhang.
+	r.drawV2BarMarker(img, rect, WidgetStyle{MarkerWidth: 4, MarkerOverhang: 3}, 50, mark)
+	for _, c := range []struct {
+		x, y int
+		want bool
+	}{
+		{58, 25, true}, {61, 25, true}, {57, 25, false}, {62, 25, false},
+		{59, 17, true}, {59, 32, true}, {59, 16, false}, {59, 33, false},
+	} {
+		if got := img.RGBAAt(c.x, c.y) == mark; got != c.want {
+			t.Errorf("(%d,%d) marker=%v, want %v", c.x, c.y, got, c.want)
+		}
+	}
+	// The tick stays inside the bar at both ends.
+	for pct, x := range map[float64]int{0: 10, 100: 107} {
+		img = image.NewRGBA(img.Rect)
+		r.drawV2BarMarker(img, rect, WidgetStyle{MarkerWidth: 3}, pct, mark)
+		if img.RGBAAt(x, 25) != mark || img.RGBAAt(x, 19).A != 0 {
+			t.Errorf("%.0f%%: edge %v, overhang %v", pct, img.RGBAAt(x, 25), img.RGBAAt(x, 19))
+		}
+	}
+	// Up bars get a horizontal tick measured from the bottom.
+	img = image.NewRGBA(image.Rect(0, 0, 40, 100))
+	r.drawV2BarMarker(img, image.Rect(10, 0, 20, 100), WidgetStyle{Direction: "up", MarkerWidth: 2, MarkerOverhang: 2}, 25, mark)
+	if img.RGBAAt(15, 74) != mark || img.RGBAAt(9, 74) != mark || img.RGBAAt(15, 60).A != 0 {
+		t.Errorf("up marker: %v %v %v", img.RGBAAt(15, 74), img.RGBAAt(9, 74), img.RGBAAt(15, 60))
+	}
+}
+
+func TestBarMarkerFromBinding(t *testing.T) {
+	theme := &Theme{SchemaVersion: 2, Layout: "freeform_v2", Canvas: &Canvas{Width: 120, Height: 40}, Width: 120, Height: 40, Widgets: []Widget{{
+		ID: "b", Type: "bar", Rect: Rect{X: 10, Y: 15, Width: 100, Height: 10},
+		Binding:       &Binding{Provider: "external", Field: "left", Min: 0, Max: 100},
+		MarkerBinding: &Binding{Provider: "external", Field: "pace"},
+		Style:         WidgetStyle{Color: "#ff0000", TrackColor: "#0000ff", MarkerColor: "#00ff00", MarkerWidth: 2},
+	}}}
+	if err := theme.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	r := New(theme, 120, 40)
+	img := image.NewRGBA(image.Rect(0, 0, 120, 40))
+	data := map[string]interface{}{"external": map[string]interface{}{"left": 80.0, "pace": 40.0}}
+	r.drawV2Widget(img, data, time.Now(), theme.Widgets[0])
+	if got := img.RGBAAt(50, 20); got != (color.RGBA{0, 255, 0, 255}) {
+		t.Errorf("marker pixel %v", got)
+	}
+	if got := img.RGBAAt(30, 20); got != (color.RGBA{255, 0, 0, 255}) {
+		t.Errorf("fill pixel %v", got)
+	}
+	bad := &Theme{SchemaVersion: 2, Layout: "freeform_v2", Canvas: &Canvas{Width: 10, Height: 10}, Width: 10, Height: 10, Widgets: []Widget{{
+		ID: "t", Type: "text", Rect: Rect{Width: 5, Height: 5}, MarkerBinding: &Binding{Provider: "external", Field: "x"},
+	}}}
+	if bad.Validate() == nil {
+		t.Error("marker_binding on a text widget validated")
+	}
+}
