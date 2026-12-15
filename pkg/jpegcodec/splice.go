@@ -438,13 +438,32 @@ func (s *Splicer) copyBits(source []byte, from, n uint64) {
 		return
 	}
 	s.grow(n)
-	if s.pos&7 == 0 && from&7 == 0 && n >= 64 {
-		whole := n >> 3
-		copy(s.dst.Bits[s.pos>>3:], source[from>>3:(from>>3)+whole])
-		s.pos += whole << 3
+	if n >= 128 {
+		// Bring the destination to a byte boundary, then move whole words:
+		// each is the end of one source word and the start of the next.
+		if head := uint(8-s.pos&7) & 7; head > 0 {
+			s.put(binary.BigEndian.Uint64(source[from>>3:])<<(from&7)>>(64-head), head)
+			from += uint64(head)
+			n -= uint64(head)
+		}
+		out := s.dst.Bits[s.pos>>3:]
+		in := source[from>>3:]
+		words := int(n >> 6)
+		if shift := uint(from & 7); shift == 0 {
+			copy(out, in[:words*8])
+		} else {
+			in, out = in[:words*8+8], out[:words*8]
+			carry := binary.BigEndian.Uint64(in)
+			for i := 0; i < len(out); i += 8 {
+				next := binary.BigEndian.Uint64(in[i+8:])
+				binary.BigEndian.PutUint64(out[i:], carry<<shift|next>>(64-shift))
+				carry = next
+			}
+		}
+		s.pos += uint64(words) << 6
 		s.dst.Bits[s.pos>>3] = 0
-		from += whole << 3
-		n &= 7
+		from += uint64(words) << 6
+		n &= 63
 	}
 	for n >= 56 {
 		value := binary.BigEndian.Uint64(source[from>>3:]) << (from & 7) >> 8
