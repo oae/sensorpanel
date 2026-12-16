@@ -249,6 +249,9 @@ func runNativeThemeBenchmark(dev *panel.Device, themeName string, options native
 	if err := render.LoadBackgroundSequence(t.Path); err != nil {
 		return err
 	}
+	if err := render.LoadClips(t.Path); err != nil {
+		return err
+	}
 	if err := render.LoadAssets(t.Path); err != nil {
 		return err
 	}

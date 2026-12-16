@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"math/rand"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -624,6 +625,9 @@ func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error
 		_ = render.Close()
 		return nil, fmt.Errorf("load native background: %w", err)
 	}
+	if err := render.LoadClips(t.Path); err != nil {
+		fmt.Printf("Warning: playing no clips: %v\n", err)
+	}
 	if err := render.LoadAssets(t.Path); err != nil {
 		_ = render.Close()
 		return nil, fmt.Errorf("load native assets: %w", err)
@@ -1088,6 +1092,11 @@ type themeFrameState struct {
 	verified          uint64
 	mismatched        uint64
 
+	// clips picks the gesture laid over the background loop; nil for none.
+	clips       *nativerender.ClipPlayer
+	clipsTried  bool
+	clipsFailed map[string]bool // clips whose pictures could not be read
+
 	// Providers added to the sensor data: pushed external data, and the
 	// desktop activity when provideActivity is set.
 	external        *external.Store
@@ -1193,6 +1202,7 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 		state.signatureMinute = minuteKey
 	}
 	signature := state.viewSignature
+	clip := state.nextClip(render, now, !idleMode)
 	if idleMode {
 		changed := false
 		if state.lowPower == nil {
@@ -1245,7 +1255,7 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 		state.frameCacheOverlay = false
 	}
 
-	if payload := state.cachedFrame(dev, render, now, &timing); payload != nil {
+	if payload := state.cachedFrame(dev, render, now, clip, &timing); payload != nil {
 		display, err := dev.DisplayWireJPEGTimed(payload)
 		timing.Display = display
 		timing.Total = time.Since(totalStarted)
@@ -1263,6 +1273,7 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 	}
 	started = time.Now()
 	render.RenderBackgroundInto(state.canvas, now)
+	render.DrawClip(state.canvas, clip)
 	timing.Background = time.Since(started)
 	if state.overlay != nil {
 		started = time.Now()
@@ -1282,10 +1293,34 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 	return true, nil
 }
 
+// nextClip returns the clip picture that belongs on the frame for now, or nil
+// when the background loop is shown as it is.
+func (state *themeFrameState) nextClip(render *nativerender.Renderer, now time.Time, active bool) *nativerender.ClipPicture {
+	if !state.clipsTried {
+		state.clipsTried = true
+		state.clips = render.NewClipPlayer(rand.New(rand.NewSource(now.UnixNano())))
+	}
+	frame, ok := state.clips.Next(now, state.data, active)
+	if !ok || state.clipsFailed[frame.Clip] {
+		return nil
+	}
+	picture, err := render.ClipPicture(frame)
+	if err != nil {
+		// The loop goes on without this clip; say so once, not 24 times a second.
+		fmt.Printf("Warning: clip disabled: %v\n", err)
+		if state.clipsFailed == nil {
+			state.clipsFailed = map[string]bool{}
+		}
+		state.clipsFailed[frame.Clip] = true
+		return nil
+	}
+	return picture
+}
+
 // cachedFrame returns the JPEG of the animated frame for now from the frame
 // cache, or nil when the frame has to be produced the plain way: the theme or
 // the panel does not allow caching, or most of the overlay keeps changing.
-func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerender.Renderer, now time.Time, timing *nativeFrameTiming) []byte {
+func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerender.Renderer, now time.Time, clip *nativerender.ClipPicture, timing *nativeFrameTiming) []byte {
 	if !state.frameCacheTried {
 		state.frameCacheTried = true
 		if runFrameCache && render.WireOutput() && dev.Profile.ProtocolType() == device.ProtocolLYBulk {
@@ -1313,7 +1348,7 @@ func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerende
 	if !cache.Worthwhile(now) {
 		return nil
 	}
-	payload, err := cache.Encode(now)
+	payload, err := cache.EncodeClip(now, clip)
 	if err != nil {
 		state.dropFrameCache(err)
 		return nil
@@ -1325,6 +1360,7 @@ func (state *themeFrameState) cachedFrame(dev *panel.Device, render *nativerende
 			state.canvas = image.NewRGBA(image.Rect(0, 0, render.OutputWidth(), render.OutputHeight()))
 		}
 		render.RenderBackgroundInto(state.canvas, now)
+		render.DrawClip(state.canvas, clip)
 		render.Composite(state.canvas, state.overlay)
 		plain, err := dev.EncodeWireImage(state.canvas)
 		state.verified++

@@ -291,6 +291,7 @@ sensorpanel theme preview [name]    # Open a web theme's dist/ in the browser (m
 sensorpanel theme snapshot-native [name] -o out.png  # Render a native theme to PNG with live sensor data
 sensorpanel theme snapshot-native [name] -o out.png --idle --external push.json --data data.json --time 2026-01-02T15:04:05Z --demo-history
                                     # Idle layout, pushed data, canned sensor values, fixed clock, synthetic history
+sensorpanel theme snapshot-native [name] -o out.png --clip wave --clip-frame 24  # One frame of a clip; --talking for the talk track
 sensorpanel theme variant [theme] [name]  # List a theme's art variants, or choose one
 sensorpanel theme delete <name>     # Remove theme
 sensorpanel theme path              # Show themes directory

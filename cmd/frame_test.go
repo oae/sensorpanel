@@ -1,9 +1,11 @@
 package cmd
 
 import (
+	"bytes"
 	"encoding/json"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -193,12 +195,18 @@ func TestSnapshotDataAndRendering(t *testing.T) {
 	}
 
 	render := loadFrameTheme(t)
-	idle := renderNativeSnapshot(render, data, options)
+	idle, err := renderNativeSnapshot(render, data, options)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if count(idle, color.RGBA{0, 255, 0, 255}) == 0 || count(idle, color.RGBA{255, 0, 0, 255}) != 0 {
 		t.Fatal("--idle did not draw the idle layout")
 	}
 	options.Idle = false
-	active := renderNativeSnapshot(render, data, options)
+	active, err := renderNativeSnapshot(render, data, options)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if count(active, color.RGBA{255, 0, 0, 255}) == 0 {
 		t.Fatal("the pushed alert did not show the alert group")
 	}
@@ -208,5 +216,128 @@ func TestSnapshotDataAndRendering(t *testing.T) {
 	}
 	if _, err := snapshotData(nil, nativeSnapshotOptions{At: at, ExternalFn: write("bad.json", `{"source":"bad name"}`)}); err == nil {
 		t.Fatal("an invalid push document was accepted")
+	}
+}
+
+// loadClipTheme writes a 32x32 theme with a black two-frame loop, a white clip
+// "wave" and a white talk track, and loads it.
+func loadClipTheme(t *testing.T) *nativerender.Renderer {
+	t.Helper()
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	dir := t.TempDir()
+	picture := func(path string, size int, shade uint8) {
+		img := image.NewRGBA(image.Rect(0, 0, size, size))
+		for i := range img.Pix {
+			img.Pix[i] = shade
+		}
+		var out bytes.Buffer
+		if err := jpeg.Encode(&out, img, nil); err != nil {
+			t.Fatal(err)
+		}
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	picture("loop/frame_0001.jpg", 32, 0)
+	picture("loop/frame_0002.jpg", 32, 0)
+	for _, clip := range []string{"wave", "talk"} {
+		picture("clips/"+clip+"/frame_0000.jpg", 16, 100)
+		picture("clips/"+clip+"/frame_0001.jpg", 16, 255)
+	}
+	manifest := `{"version": 1, "width": 32, "height": 32, "loop_frames": 2, "clips": [
+		{"id": "wave", "frames": 2, "starts": [{"frame": 0, "dir": "wave", "rect": {"x": 0, "y": 0, "width": 16, "height": 16}}]},
+		{"id": "talk", "frames": 2, "track": true, "starts": [{"frame": 0, "dir": "talk", "rect": {"x": 16, "y": 16, "width": 16, "height": 16}}]}]}`
+	if err := os.WriteFile(filepath.Join(dir, "clips", "clips.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	definition := &nativerender.Theme{
+		SchemaVersion: 2, Layout: "freeform_v2", Width: 32, Height: 32, Canvas: &nativerender.Canvas{Width: 32, Height: 32},
+		BackgroundSequence: &nativerender.BackgroundSequence{Path: "loop", Pattern: "frame_%04d.jpg", Frames: 2, FPS: 24, Opacity: 1},
+		Clips: &nativerender.Clips{
+			Manifest: "clips/clips.json",
+			Reaction: &nativerender.ReactionClips{
+				Clip:     nativerender.Binding{Provider: "external", Field: "react"},
+				Sequence: nativerender.Binding{Provider: "external", Field: "react_seq"},
+			},
+			Tracks: []nativerender.TrackClip{{Clip: "talk", While: nativerender.Binding{Provider: "external", Field: "talking"}}},
+		},
+	}
+	if err := definition.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	render := nativerender.New(definition, 32, 32)
+	t.Cleanup(func() { _ = render.Close() })
+	if err := render.LoadBackgroundSequence(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := render.LoadClips(dir); err != nil {
+		t.Fatal(err)
+	}
+	return render
+}
+
+func TestSnapshotOfClips(t *testing.T) {
+	render := loadClipTheme(t)
+	at := time.Date(2026, 12, 15, 20, 30, 0, 0, time.UTC)
+	white := color.RGBA{255, 255, 255, 255}
+	draw := func(options nativeSnapshotOptions) (*image.RGBA, error) {
+		options.At = at
+		data, err := snapshotData(nil, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return renderNativeSnapshot(render, data, options)
+	}
+	img, err := draw(nativeSnapshotOptions{ClipStart: -1, ClipFrame: -1})
+	if err != nil || count(img, color.RGBA{0, 0, 0, 255}) != 32*32 {
+		t.Fatalf("a plain snapshot shows a clip (%v)", err)
+	}
+	img, err = draw(nativeSnapshotOptions{Clip: "wave", ClipStart: -1, ClipFrame: 1})
+	if err != nil || count(img, white) != 256 || img.RGBAAt(0, 0) != white {
+		t.Fatalf("--clip wave --clip-frame 1: %v", err)
+	}
+	img, err = draw(nativeSnapshotOptions{Talking: true, ClipStart: -1, ClipFrame: 1})
+	if err != nil || count(img, white) != 256 || img.RGBAAt(31, 31) != white {
+		t.Fatalf("--talking: %v", err)
+	}
+	for _, bad := range []nativeSnapshotOptions{
+		{Clip: "none", ClipStart: -1}, {Clip: "wave", ClipStart: 1}, {Clip: "wave", ClipStart: 0, ClipFrame: 2},
+		{Clip: "wave", ClipStart: -1, Idle: true}, {Talking: true, Idle: true},
+	} {
+		if _, err := draw(bad); err == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+}
+
+// The run loop's frames carry the track pushed data asks for, and none while
+// the panel is idle.
+func TestRunLoopPlaysClips(t *testing.T) {
+	render := loadClipTheme(t)
+	collector := sensors.NewCollector(&sensors.Config{EnabledSensors: map[string]bool{}})
+	store := external.New()
+	state := &themeFrameState{external: store}
+	frames := 0
+	white := color.RGBA{255, 255, 255, 255}
+	gray := color.RGBA{100, 100, 100, 255}
+	run := func(idle bool) int {
+		_, _ = renderNativeThemeFrame(frameDevice(t), collector, render, state, &frames, idle) // display fails: no device
+		return count(state.canvas, white) + count(state.canvas, gray)
+	}
+	if run(false) != 0 {
+		t.Fatal("a clip plays although nothing asks for one")
+	}
+	if err := store.Push(external.Push{Source: "feeder", Values: map[string]interface{}{"talking": true}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(false); got != 256 {
+		t.Fatalf("talking changed %d pixels, want 256", got)
+	}
+	if run(true) != 0 {
+		t.Fatal("a clip plays on the idle screen")
 	}
 }

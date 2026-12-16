@@ -276,7 +276,12 @@ To check a theme without a running dashboard, feed it data:
   --time RFC3339        the clock of the frame, e.g. 2026-12-15T20:30:00+03:00
   --demo-history        fill chart history with a made-up curve
   --live                show what the running dashboard shows: its saved chart
-                        history and the external data pushed to it`,
+                        history and the external data pushed to it
+  --clip id             lay a frame of a clip over the background: frame
+                        --clip-frame (from 0) of the clip started at loop frame
+                        --clip-start (default: its first start)
+  --talking             set external.talking and show the theme's track for it,
+                        at loop frame --clip-frame if given`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		themeName := ""
@@ -310,12 +315,21 @@ To check a theme without a running dashboard, feed it data:
 		if err := render.LoadBackgroundSequence(t.Path); err != nil {
 			fmt.Printf("Warning: failed to load native background sequence: %v\n", err)
 		}
+		if err := render.LoadClips(t.Path); err != nil {
+			fmt.Printf("Warning: failed to load clips: %v\n", err)
+		}
 		if err := render.LoadAssets(t.Path); err != nil {
 			fmt.Printf("Warning: failed to load native assets: %v\n", err)
 		}
 		defer render.Close()
 		options := themeSnapshotOptions
 		options.At = time.Now()
+		if !cmd.Flags().Changed("clip-start") {
+			options.ClipStart = -1
+		}
+		if !cmd.Flags().Changed("clip-frame") {
+			options.ClipFrame = -1
+		}
 		if themeSnapshotTime != "" {
 			parsed, err := time.Parse(time.RFC3339, themeSnapshotTime)
 			if err != nil {
@@ -341,7 +355,10 @@ To check a theme without a running dashboard, feed it data:
 		if err != nil {
 			return err
 		}
-		img := renderNativeSnapshot(render, data, options)
+		img, err := renderNativeSnapshot(render, data, options)
+		if err != nil {
+			return err
+		}
 
 		file, err := os.Create(themeSnapshotNativeOutput)
 		if err != nil {
@@ -684,6 +701,10 @@ func init() {
 	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotTime, "time", "", "Clock of the frame as RFC 3339 (default: now)")
 	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.DemoHistory, "demo-history", false, "Fill chart history with a made-up curve")
 	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.Live, "live", false, "Use the running dashboard's saved chart history and external data")
+	themeSnapshotNativeCmd.Flags().StringVar(&themeSnapshotOptions.Clip, "clip", "", "Show a frame of this clip")
+	themeSnapshotNativeCmd.Flags().IntVar(&themeSnapshotOptions.ClipStart, "clip-start", 0, "Loop frame the clip starts at (default: its first start)")
+	themeSnapshotNativeCmd.Flags().IntVar(&themeSnapshotOptions.ClipFrame, "clip-frame", 0, "Frame of the clip, counted from 0")
+	themeSnapshotNativeCmd.Flags().BoolVar(&themeSnapshotOptions.Talking, "talking", false, "Set external.talking and show the talk track")
 
 	themeBrowserCmd.AddCommand(themeBrowserInstallCmd)
 	themeBrowserCmd.AddCommand(themeBrowserStatusCmd)
