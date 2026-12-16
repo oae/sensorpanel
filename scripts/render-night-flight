@@ -7,7 +7,8 @@ Reads themes/night-flight/source/night-flight.html and writes
   assets/sprites/bubble.png, alert.png                 cropped, with alpha
   assets/idle-background.jpg                           the sleep-mode background
   assets/sprites.json                                  where each sprite sits on the canvas
-  assets/clips/clips.json, <clip>/<start>/frame_*.jpg  gestures, for pages that declare window.NF_CLIPS
+  assets/clips/clips.json, <clip>/sheet_*.jpg, <clip>/tiles.gz
+                                                       gestures, for pages that declare window.NF_CLIPS
 
 Everything is rendered at exactly 462x1920 with device scale factor 1 (the
 SVG's own size, not a preview scale). Frame k shows t = k/24 s; every
@@ -31,13 +32,19 @@ folder, leaving the shared sprites alone:
 Clips are short gestures laid over the loop (docs/creating-themes.md, "Clips").
 The page lists them in window.NF_CLIPS as {id, frames, starts, track} and draws
 frame i of a clip started at loop frame S for ?layer=bg&t=..&clip=<id>&ct=..,
-with t = ((S+i) mod 144)/24 and ct = i/24. Only the part of the picture that
-differs from the plain loop is kept, as JPEGs of the loop's quality cut on its
-16 px grid. A JPEG block depends on nothing outside it, so such a crop decodes
-to the same pixels as a JPEG of the whole frame would: there is no seam.
+with t = ((S+i) mod 144)/24 and ct = i/24.
+
+A clip is stored as the 16x16 px tiles in which its frames differ from the plain
+loop frame, each distinct tile once, on JPEG sheets of the loop's quality, plus a
+list of which tiles a frame shows where. A JPEG codes every 16 px block on its
+own, so the tiles decode to the pixels a JPEG of the whole frame would have:
+there is no seam. pkg/nativerender/clippictures.go describes the files. Because
+tiles are left out where the loop frame already has the picture, the frames in
+background/ must be the ones this page and --quality give; that is checked.
 """
 import argparse
 import base64
+import gzip
 import io
 import json
 import os
@@ -59,7 +66,10 @@ from PIL import Image, ImageChops, ImageFilter
 WIDTH, HEIGHT = 462, 1920
 FPS, SECONDS = 24, 6
 FRAMES = FPS * SECONDS
-MCU = 16  # pixels per side of a 4:2:0 JPEG's unit, the grid clips are cut on
+MCU = 16  # pixels per side of a 4:2:0 JPEG's unit, the size of a clip's tiles
+COLS, ROWS = -(-WIDTH // MCU), -(-HEIGHT // MCU)  # tiles on the canvas
+CLIP_FORMAT = 2
+SHEET_COLS, SHEET_ROWS = 32, 16  # tiles on a sheet; pkg/nativerender/clippictures.go has the same
 
 
 def find_chrome(explicit):
@@ -217,7 +227,7 @@ class WebSocket:
             pass
 
 
-def save_jpeg(img, path, quality, subsampling):
+def save_jpeg(img, path, quality, subsampling):  # path: or a file object
     img.convert("RGB").save(path, "JPEG", quality=quality, optimize=True, subsampling=subsampling, progressive=False)
 
 
@@ -343,6 +353,110 @@ def only_the_gesture(img, plain):
     return result, box
 
 
+def cell_box(cell):
+    x, y = cell % COLS * MCU, cell // COLS * MCU
+    return x, y, x + MCU, y + MCU
+
+
+def filled_up(img):
+    """The picture with its last column and row repeated up to whole tiles, as a
+    JPEG encoder does it."""
+    full = Image.new("RGB", (COLS * MCU, ROWS * MCU))
+    full.paste(img, (0, 0))
+    if full.width > WIDTH:
+        full.paste(full.crop((WIDTH - 1, 0, WIDTH, full.height)).resize((full.width - WIDTH, full.height)), (WIDTH, 0))
+    if full.height > HEIGHT:
+        full.paste(full.crop((0, HEIGHT - 1, full.width, HEIGHT)).resize((full.width, full.height - HEIGHT)), (0, HEIGHT))
+    return full
+
+
+def coded(tile, quality):
+    """A tile as JPEG data, the same for tiles that decode to the same pixels
+    even when they were drawn slightly differently."""
+    out = io.BytesIO()
+    tile.save(out, "JPEG", quality=quality, subsampling=2)
+    return out.getvalue()
+
+
+def changed_cells(img, plain, box, quality):
+    """The tiles inside box in which the JPEGs of two pictures differ, by the
+    number of their cell on the canvas."""
+    if box is None:
+        return []
+    img, plain = filled_up(img), filled_up(plain)
+    changed = []
+    for y in range(box[1] // MCU, -(-box[3] // MCU)):
+        for x in range(box[0] // MCU, -(-box[2] // MCU)):
+            cell = y * COLS + x
+            tile, under = img.crop(cell_box(cell)), plain.crop(cell_box(cell))
+            if tile.tobytes() != under.tobytes() and coded(tile, quality) != coded(under, quality):
+                changed.append(cell)
+    return changed
+
+
+def varint(n):
+    out = bytearray()
+    while n > 127:
+        out.append(n & 127 | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def pack_clip(frames, out, quality):
+    """Write a clip's sheets and tile list. frames yields a picture and its
+    changed cells for every frame of every start. Returns the number of distinct
+    tiles and, per frame, the (cell, tile) pairs."""
+    tiles, numbers, listing, placed = [], {}, bytearray(), []
+    for img, cells in frames:
+        listing += varint(len(cells))
+        shown, last, expected = [], -1, len(tiles)
+        img = filled_up(img) if cells else None
+        for cell in cells:
+            tile = img.crop(cell_box(cell))
+            number = numbers.setdefault(coded(tile, quality), len(tiles))
+            if number == len(tiles):
+                tiles.append(tile)
+            delta = number - expected
+            listing += varint(cell - last - 1) + varint(2 * delta if delta >= 0 else -2 * delta - 1)
+            last, expected = cell, number + 1
+            shown.append((cell, number))
+        placed.append(shown)
+    out.mkdir(parents=True)
+    (out / "tiles.gz").write_bytes(gzip.compress(bytes(listing), 9, mtime=0))
+    per_sheet = SHEET_COLS * SHEET_ROWS
+    for first in range(0, len(tiles), per_sheet):
+        some = tiles[first:first + per_sheet]
+        sheet = Image.new("RGB", (SHEET_COLS * MCU, -(-len(some) // SHEET_COLS) * MCU))
+        for place, tile in enumerate(some):
+            sheet.paste(tile, (place % SHEET_COLS * MCU, place // SHEET_COLS * MCU))
+        save_jpeg(sheet, out / f"sheet_{first // per_sheet:04d}.jpg", quality, 2)
+    return len(tiles), placed
+
+
+def half_size(file):
+    """A JPEG decoded at half its size. Pillow's decoder smooths colour across
+    blocks at full size, but not at half: there every block stands alone."""
+    img = Image.open(file)
+    img.draft("RGB", (img.width // 2, img.height // 2))
+    return img.convert("RGB")
+
+
+def off_by(img, loop_file, folder, shown, quality):
+    """How far the stored frame, tiles over the loop's JPEG, is from a JPEG of
+    the whole frame, at most. It should be 0."""
+    whole = io.BytesIO()
+    save_jpeg(img, whole, quality, 2)
+    built, sheets, half = half_size(loop_file), {}, MCU // 2
+    for cell, number in shown:
+        sheet, place = divmod(number, SHEET_COLS * SHEET_ROWS)
+        if sheet not in sheets:
+            sheets[sheet] = half_size(folder / f"sheet_{sheet:04d}.jpg")
+        x, y = place % SHEET_COLS * half, place // SHEET_COLS * half
+        built.paste(sheets[sheet].crop((x, y, x + half, y + half)), (cell % COLS * half, cell // COLS * half))
+    return max(high for _, high in ImageChops.difference(half_size(whole), built).getextrema())
+
+
 def render_clips(chrome, page, tmp, assets, quality, jobs, only):
     clips = declared_clips(chrome, page, tmp)
     if clips is None:
@@ -354,6 +468,14 @@ def render_clips(chrome, page, tmp, assets, quality, jobs, only):
     if unknown:
         sys.exit(f"{page.name} does not declare {', '.join(sorted(unknown))}")
     chosen = [clip for clip in clips if not only or clip["id"] in only]
+    folder = assets / "clips"
+    manifest_path = folder / "clips.json"
+    kept = {}
+    if only and manifest_path.exists():
+        old = json.loads(manifest_path.read_text())
+        if old["version"] != CLIP_FORMAT:
+            sys.exit(f"{manifest_path} has another format: render all clips once, without --clip")
+        kept = {clip["id"]: clip for clip in old["clips"] if clip["id"] not in only}
     shots = Path(tmp) / "clips"
     shots.mkdir()
 
@@ -365,17 +487,36 @@ def render_clips(chrome, page, tmp, assets, quality, jobs, only):
             for i in range(clip["frames"]):
                 by_loop_frame[(start + i) % FRAMES].append((clip["id"], start, i))
     used = [k for k in range(FRAMES) if by_loop_frame[k]]
-    boxes, ends = {}, {}
+    cells, ends, stale = {}, {}, []
     lengths = {clip["id"]: clip["frames"] for clip in chosen}
+
+    def loop_file(k):
+        return assets / "background" / f"frame_{k + 1:04d}.jpg"
+
+    def plain_frame(browser, k):
+        """The picture behind the loop's JPEG, or None if the page gives another."""
+        for _ in range(4):  # now and then Chrome is off by one level in a few pixels
+            plain = browser.shot(f"loop {k}", f"layer=bg&t={k / FPS:.6f}").convert("RGB")
+            data = io.BytesIO()
+            save_jpeg(plain, data, quality, 2)
+            if loop_file(k).exists() and loop_file(k).read_bytes() == data.getvalue():
+                return plain
+        return None
 
     def worker(j):
         browser = Chrome(chrome, page, tmp)
         try:
             for k in used[j::jobs]:
-                plain = browser.shot(f"loop {k}", f"layer=bg&t={k / FPS:.6f}").convert("RGB")
+                if stale:
+                    return
+                plain = plain_frame(browser, k)
+                if plain is None:
+                    stale.append(loop_file(k))
+                    return
                 for name, start, i in by_loop_frame[k]:
                     img = browser.shot(f"{name} {start} {i}", f"layer=bg&t={k / FPS:.6f}&clip={name}&ct={i / FPS:.6f}").convert("RGB")
-                    img, boxes[name, start, i] = only_the_gesture(img, plain)
+                    img, box = only_the_gesture(img, plain)
+                    cells[name, start, i] = changed_cells(img, plain, box, quality)
                     if i in (0, lengths[name] - 1):
                         ends[name, start, i] = max(high for _, high in ImageChops.difference(img, plain).getextrema())
                     img.save(shots / f"{name}-{start}-{i}.png", compress_level=1)
@@ -384,67 +525,50 @@ def render_clips(chrome, page, tmp, assets, quality, jobs, only):
 
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(worker, range(jobs)))
+    if stale:
+        sys.exit(f"{stale[0]} is missing or not what {page.name} shows at quality {quality}: "
+                 "clips are stored as differences from the loop, so render it first (--only frames)")
 
-    folder = assets / "clips"
-    manifest_path = folder / "clips.json"
-    kept = {}
-    if only and manifest_path.exists():
-        kept = {clip["id"]: clip for clip in json.loads(manifest_path.read_text())["clips"] if clip["id"] not in only}
-    elif folder.exists():
+    if not kept and folder.exists():
         shutil.rmtree(folder)  # all of it was generated here
     total = 0
     rendered = {}
     for clip in chosen:
-        name = clip["id"]
+        name, count = clip["id"], clip["frames"]
         shutil.rmtree(folder / name, ignore_errors=True)
         starts = []
         for start in clip["starts"]:
-            found = [boxes[name, start, i] for i in range(clip["frames"]) if boxes[name, start, i]]
-            if not found:
+            if any(cells[name, start, i] for i in range(count)):
+                starts.append(start)
+            else:
                 print(f"warning: {name} at {start} never differs from the loop; leaving it out")
-                continue
-            # Already on the 16 px grid, or at the edge of the canvas.
-            box = (min(b[0] for b in found), min(b[1] for b in found), max(b[2] for b in found), max(b[3] for b in found))
-            out = folder / name / f"{start:03d}"
-            out.mkdir(parents=True)
-            size, seam = 0, 0
-            for i in range(clip["frames"]):
-                img = Image.open(shots / f"{name}-{start}-{i}.png")
-                path = out / f"frame_{i:04d}.jpg"
-                save_jpeg(img.crop(box), path, quality, 2)
-                size += path.stat().st_size
-                if i == clip["frames"] // 2:
-                    seam = seam_check(img, path, box, quality)
-            total += size
-            entry = "" if clip["track"] else f", first/last frame off the loop by {ends[name, start, 0]}/{ends[name, start, clip['frames'] - 1]}"
-            print(f"clip {name} at {start}: {box[2] - box[0]}x{box[3] - box[1]} at {box[0]},{box[1]}, "
-                  f"{clip['frames']} frames, {size / 1e6:.2f} MB, seam {seam}{entry}")
-            starts.append({"frame": start, "dir": f"{name}/{start:03d}",
-                           "rect": {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}})
-        if starts:
-            rendered[name] = {"id": name, "frames": clip["frames"], "track": clip["track"], "starts": starts}
+        if not starts:
+            continue
+
+        def picture(start, i):
+            return Image.open(shots / f"{name}-{start}-{i}.png")
+
+        out = folder / name
+        tiles, placed = pack_clip(((picture(start, i), cells[name, start, i]) for start in starts for i in range(count)), out, quality)
+        size = sum(p.stat().st_size for p in out.iterdir())
+        total += size
+        middle = count // 2
+        off = max(off_by(picture(start, middle), loop_file((start + middle) % FRAMES), out, placed[n * count + middle], quality)
+                  for n, start in enumerate(starts))
+        if off:
+            sys.exit(f"{name}: the stored tiles differ from the rendered frame by {off}")
+        entry = "" if clip["track"] else ", first/last frame off the loop by " + ", ".join(
+            f"{ends[name, start, 0]}/{ends[name, start, count - 1]}" for start in starts)
+        print(f"clip {name} at {', '.join(map(str, starts))}: {count} frames, {sum(map(len, placed))} tiles, "
+              f"{tiles} distinct, {size / 1e6:.2f} MB{entry}")
+        rendered[name] = {"id": name, "frames": count, "track": clip["track"], "starts": starts, "dir": name, "tiles": tiles}
     # In the page's order, whatever was rendered again.
     entries = [entry for clip in clips if (entry := rendered.get(clip["id"]) or kept.get(clip["id"]))]
     if not entries:
         sys.exit("no clip differs from the loop")
-    manifest = {"version": 1, "width": WIDTH, "height": HEIGHT, "loop_frames": FRAMES, "clips": entries}
+    manifest = {"version": CLIP_FORMAT, "width": WIDTH, "height": HEIGHT, "loop_frames": FRAMES, "clips": entries}
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     return total
-
-
-def seam_check(img, crop_path, box, quality):
-    """How far the pasted crop is from a JPEG of the whole frame, at most.
-
-    Pillow's decoder smooths colour across blocks, so the crop's outermost
-    pixels, which have no neighbours to smooth with, are skipped; the panel's
-    decoder does not smooth.
-    """
-    whole = io.BytesIO()
-    save_jpeg(img, whole, quality, 2)
-    whole = Image.open(whole).convert("RGB").crop(box)
-    inner = (2, 2, whole.width - 2, whole.height - 2)
-    return max(high for _, high in
-               ImageChops.difference(whole.crop(inner), Image.open(crop_path).convert("RGB").crop(inner)).getextrema())
 
 
 def main():
