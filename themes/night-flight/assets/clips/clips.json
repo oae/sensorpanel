@@ -1,0 +1,152 @@
+{
+  "version": 2,
+  "width": 462,
+  "height": 1920,
+  "loop_frames": 144,
+  "clips": [
+    {
+      "id": "blink",
+      "frames": 6,
+      "track": false,
+      "starts": [
+        0,
+        36,
+        72,
+        108
+      ],
+      "dir": "blink",
+      "tiles": 195
+    },
+    {
+      "id": "glance",
+      "frames": 36,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "glance",
+      "tiles": 16131
+    },
+    {
+      "id": "hair_touch",
+      "frames": 48,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "hair_touch",
+      "tiles": 23955
+    },
+    {
+      "id": "gear_touch",
+      "frames": 48,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "gear_touch",
+      "tiles": 28779
+    },
+    {
+      "id": "companion",
+      "frames": 48,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "companion",
+      "tiles": 25205
+    },
+    {
+      "id": "stretch",
+      "frames": 72,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "stretch",
+      "tiles": 46021
+    },
+    {
+      "id": "yawn",
+      "frames": 60,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "yawn",
+      "tiles": 34251
+    },
+    {
+      "id": "wave",
+      "frames": 48,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "wave",
+      "tiles": 26817
+    },
+    {
+      "id": "nod",
+      "frames": 24,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "nod",
+      "tiles": 13652
+    },
+    {
+      "id": "startled",
+      "frames": 36,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "startled",
+      "tiles": 22992
+    },
+    {
+      "id": "cheer",
+      "frames": 48,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "cheer",
+      "tiles": 41000
+    },
+    {
+      "id": "vibe",
+      "frames": 96,
+      "track": false,
+      "starts": [
+        0,
+        72
+      ],
+      "dir": "vibe",
+      "tiles": 56624
+    },
+    {
+      "id": "talk",
+      "frames": 144,
+      "track": true,
+      "starts": [
+        0
+      ],
+      "dir": "talk",
+      "tiles": 660
+    }
+  ]
+}
