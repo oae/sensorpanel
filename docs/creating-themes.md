@@ -223,6 +223,9 @@ character. `variants` is optional and sits at the top level:
   asset id (`assets`). Everything else, including widgets, fonts and the
   sequence's frame count, FPS and pattern, stays the theme's. Keep the default
   option's overrides empty so the base paths are its art.
+- An option may replace `clips.manifest` (`clips_manifest`, see
+  [Clips](#clips)). Clips are cut from one background loop, so an option with its
+  own loop and no `clips_manifest` plays no clips.
 - All paths stay inside the theme directory; absolute paths and `..` are
   rejected by validation, as is an override of an unknown or non-image asset.
 - A theme without `variants` behaves exactly as before.
@@ -233,6 +236,95 @@ The user's choice is stored per theme in the config file as
 and marks the selected one; with a name it saves the choice and, if a dashboard
 is running, makes it switch. `theme snapshot-native --variant <name>` renders a
 variant without changing the saved choice.
+
+### Clips
+
+A theme with an animated background can play **clips** over it: short gestures
+that replace part of the loop for a moment, and **tracks**, full-loop
+alternatives (a talking mouth) that run for as long as something is true. Clips
+are drawn under the widgets, only on the active dashboard, never on the idle
+screen.
+
+The triggers are part of the theme and shared by its variants:
+
+```json
+"clips": {
+  "manifest": "assets/clips/clips.json",
+  "idle": [
+    {"interval_seconds": [5, 14], "clips": [{"clip": "blink"}]},
+    {"interval_seconds": [8, 25], "clips": [
+      {"clip": "glance", "weight": 4},
+      {"clip": "stretch"},
+      {"clip": "yawn", "weight": 3, "hours": "22:00-06:00"}
+    ]}
+  ],
+  "reaction": {
+    "clip": {"provider": "external", "field": "react"},
+    "sequence": {"provider": "external", "field": "react_seq"}
+  },
+  "tracks": [{"clip": "talk", "while": {"provider": "external", "field": "talking"}}],
+  "wake": {"clip": "wave", "min_idle_seconds": 600}
+}
+```
+
+- `idle`: pools of random gestures, each with its own timer. A random time within
+  `interval_seconds` (`[least, most]`) after a pool's last gesture ended, one of
+  its clips is picked by `weight` (default 1). `hours` limits a clip to a time of
+  day (local time, the end excluded, may span midnight). Gestures never overlap
+  each other, a reaction or a track.
+- `reaction`: when the value of `sequence` changes, the clip named by `clip`
+  plays once. Change both in one push. The first value seen after the dashboard
+  starts plays nothing, it belongs to an old reaction; so do changes that arrive
+  while the panel is idle. Names that are not a clip are ignored.
+- `tracks`: the first track whose `while` is truthy plays, entered and left at
+  any frame.
+- `wake`: plays when the panel leaves idle mode after at least
+  `min_idle_seconds` there (default 0: every time).
+
+A clip begins at the next loop frame it has pictures for. A reaction takes the
+place of a waiting gesture, plays over a track (which resumes afterwards), and
+cuts off a clip that is still running at its start frame, so it never waits
+longer than the distance between two starts. The newest reaction wins.
+
+The manifest names the pictures. Render scripts generate it, one per background
+loop:
+
+```json
+{
+  "version": 1, "width": 462, "height": 1920, "loop_frames": 144,
+  "clips": [
+    {"id": "wave", "frames": 48, "track": false, "starts": [
+      {"frame": 0, "dir": "wave/000", "rect": {"x": 0, "y": 112, "width": 462, "height": 480}},
+      {"frame": 72, "dir": "wave/072", "rect": {"x": 0, "y": 112, "width": 462, "height": 480}}
+    ]}
+  ]
+}
+```
+
+- Frame `i` (from 0) of a clip started at loop frame `S` is drawn over loop frame
+  `(S + i) mod loop_frames`. Its picture is `frame_<i>.jpg` with four digits, in
+  `dir` relative to the manifest, and covers `rect` of the canvas.
+- A track has one start and exactly `loop_frames` frames.
+- `width`, `height` and `loop_frames` must match the theme's canvas and loop, and
+  the loop frames must have the canvas's size. A manifest that does not fit, or
+  pictures that are missing, disable the clips with a warning; a manifest that
+  does not exist does the same, so art can be added later.
+- Store pictures as JPEGs with the quality and 4:2:0 subsampling of the loop, and
+  put `rect` on the 16 px grid (the canvas's right and bottom edge may cut it).
+  Each 16 px block of a JPEG is coded on its own, so such a crop decodes to the
+  pixels a JPEG of the whole frame would have, and no seam can show.
+
+For Night Flight, `scripts/render-night-flight --only clips` renders the clips
+that the source page lists in `window.NF_CLIPS` and writes the manifest (add
+`--clip wave` to redo one); the script's header describes what a page has to
+provide.
+
+Check a frame without a panel with `theme snapshot-native`:
+
+```bash
+sensorpanel theme snapshot-native night-flight --clip wave --clip-start 72 --clip-frame 24
+sensorpanel theme snapshot-native night-flight --talking --clip-frame 30
+```
 
 ### Bars, text, and charts
 

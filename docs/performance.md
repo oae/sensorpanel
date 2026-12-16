@@ -59,6 +59,33 @@ first pass through a loop costs slightly more than the plain path, since every
 frame is produced whole and then indexed. The cache costs memory: the process
 with a 144-frame 1920x462 loop grew by about 55 MB.
 
+### Clips
+
+A [clip](creating-themes.md#clips) picture is laid over the loop frame before the
+overlay. The frame cache treats the MCUs it changes like MCUs with a new overlay,
+so frames with a clip are as exact as the others. Two things keep that cheap:
+
+- The result never enters the cached loop frame as reusable data. The cache
+  either keeps the frame's old JPEG untouched, or stores the new one without the
+  MCUs under the clip, whichever leaves less to redo on the next pass.
+- Large parts of a clip's rectangle usually look like the loop. The first time a
+  clip frame is shown its MCUs are compared with the loop frame's, and later
+  showings produce only those that differ.
+
+Pictures are read and rotated when needed; up to 16 MB of them, compressed, stay
+in memory, so a running track does not read the disk.
+
+`BenchmarkLoopClips` measures everything from the overlay to the finished JPEG
+(no sensors, no USB) for a theme with rendered clips, Night Flight or the one in
+`SENSORPANEL_BENCH_THEME`. On a Ryzen 9 7950X3D at 24 FPS:
+
+| Playing | CPU, one core |
+|---|---:|
+| Nothing | 0.66% |
+| The talk track (48x48 px), all the time | 0.73% |
+| Night Flight's own triggers (a clip 12% of the time) | 1.07% |
+| Large gestures (up to 462x496 px) 58% of the time | 2.96% |
+
 ### Sensor collection
 
 A V2 theme tells the collector which readings it binds. Providers it does not

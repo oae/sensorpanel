@@ -82,6 +82,8 @@ type Renderer struct {
 	chart          chartScratch
 	coverColumns   []int32 // scratch of drawImageCover
 	signatureTerms []signatureTerm
+
+	clips *clipSet // nil without a clip manifest
 }
 
 // New creates a native renderer for the target logical display size.
@@ -541,7 +543,7 @@ func (r *Renderer) BackgroundFrameCount() int {
 
 // backgroundIndex returns the loop frame shown at now.
 func (r *Renderer) backgroundIndex(now time.Time) int {
-	return int(math.Floor(float64(now.UnixMilli())/1000*r.backgroundFPS)) % len(r.backgroundPaths)
+	return int(r.loopPosition(now) % int64(len(r.backgroundPaths)))
 }
 
 func (r *Renderer) drawBackgroundSequence(img *image.RGBA, now time.Time) {

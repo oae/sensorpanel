@@ -10,8 +10,8 @@ import (
 )
 
 // Variants lets a theme ship alternative art that the user picks from. A
-// variant never changes the layout: it only points the background sequence
-// and individual image assets at other files inside the theme directory.
+// variant never changes the layout: it only points the background sequence,
+// its clips and individual image assets at other files inside the theme directory.
 type Variants struct {
 	// Default is the variant used when the user has not chosen one, or chose
 	// one the theme no longer has.
@@ -24,6 +24,9 @@ type Variant struct {
 	Label string `json:"label,omitempty"`
 	// BackgroundSequencePath replaces background_sequence.path.
 	BackgroundSequencePath string `json:"background_sequence_path,omitempty"`
+	// ClipsManifest replaces clips.manifest. Clips are cut from one background
+	// loop, so a variant with its own loop and no manifest has no clips.
+	ClipsManifest string `json:"clips_manifest,omitempty"`
 	// Assets replaces the path of assets by asset id.
 	Assets map[string]string `json:"assets,omitempty"`
 }
@@ -57,6 +60,14 @@ func (t *Theme) validateVariants() error {
 			}
 			if unsafeRelPath(option.BackgroundSequencePath) {
 				return fmt.Errorf("variant %q has an unsafe background sequence path", id)
+			}
+		}
+		if option.ClipsManifest != "" {
+			if t.Clips == nil {
+				return fmt.Errorf("variant %q overrides the clip manifest, but the theme has no clips", id)
+			}
+			if unsafeRelPath(option.ClipsManifest) {
+				return fmt.Errorf("variant %q has an unsafe clip manifest path", id)
 			}
 		}
 		for assetID, path := range option.Assets {
@@ -126,6 +137,15 @@ func (t *Theme) ApplyVariant(id string) (string, error) {
 		seq := *t.BackgroundSequence
 		seq.Path = option.BackgroundSequencePath
 		t.BackgroundSequence = &seq
+	}
+	if t.Clips != nil {
+		if option.ClipsManifest != "" {
+			clips := *t.Clips
+			clips.Manifest = option.ClipsManifest
+			t.Clips = &clips
+		} else if option.BackgroundSequencePath != "" {
+			t.Clips = nil
+		}
 	}
 	if len(option.Assets) > 0 {
 		assets := make(map[string]Asset, len(t.Assets))

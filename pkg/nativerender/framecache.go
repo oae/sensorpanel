@@ -49,6 +49,7 @@ type FrameCache struct {
 
 	frames []cachedFrame
 	spare  jpegcodec.MCUIndex
+	before []uint32 // a frame's versions before a clip
 
 	scratch      *image.RGBA // a decoded loop frame
 	atlas        [jpegcodec.MCUClasses]image.RGBA
@@ -266,7 +267,13 @@ func (c *FrameCache) Worthwhile(now time.Time) bool {
 
 // Encode returns the JPEG of the loop frame for now under the current
 // overlay. The slice is valid until the next call.
-func (c *FrameCache) Encode(now time.Time) ([]byte, error) {
+func (c *FrameCache) Encode(now time.Time) ([]byte, error) { return c.EncodeClip(now, nil) }
+
+// EncodeClip is Encode with a clip picture laid over the loop frame (nil for
+// none). The MCUs the picture changes are produced anew and never reused: the
+// cache either keeps what it had for the loop frame, or takes the new frame but
+// forgets those MCUs, whichever leaves less to do when the frame comes round.
+func (c *FrameCache) EncodeClip(now time.Time, clip *ClipPicture) ([]byte, error) {
 	if c.overlay == nil {
 		return nil, errors.New("frame cache has no overlay")
 	}
@@ -274,6 +281,10 @@ func (c *FrameCache) Encode(now time.Time) ([]byte, error) {
 	frameNumber := r.backgroundIndex(now)
 	frame := &c.frames[frameNumber]
 	c.stats.Frames++
+	if clip != nil && (!clip.rect.In(c.scratch.Rect) || (clip.frame.Start+clip.frame.Frame)%len(c.frames) != frameNumber) {
+		return nil, fmt.Errorf("clip frame %+v does not belong over loop frame %d", clip.frame, frameNumber)
+	}
+	keep := c.beginClip(frame, clip)
 
 	count := len(c.version)
 	for class := range c.dirty {
@@ -299,29 +310,44 @@ func (c *FrameCache) Encode(now time.Time) ([]byte, error) {
 		if err := r.backgroundDecoder.DecodeInto(data, c.scratch); err != nil {
 			return nil, err
 		}
+		r.DrawClip(c.scratch, clip)
 		blendRGBA(c.scratch.Pix, c.overlay.Pix)
 		encoded, err := c.encoder.EncodeSized(c.scratch)
 		if err != nil {
 			return nil, err
 		}
 		c.out = append(c.out[:0], encoded...)
+		c.stats.FullFrames++
+		c.stats.MCUs += uint64(count)
+		if keep {
+			copy(frame.version, c.before)
+			return c.out, nil
+		}
 		clear(frame.version)
 		if err := c.splicer.Index(encoded, count, &frame.index); err != nil {
 			return nil, err
 		}
 		copy(frame.version, c.version)
-		c.stats.FullFrames++
-		c.stats.MCUs += uint64(count)
+		if clip != nil {
+			c.forget(frame, clip)
+		}
 		return c.out, nil
 	}
 
+	if clip != nil && !clip.changes.known {
+		touched := c.clipGrid(clip)
+		clip.changes.mcus = make([]bool, touched.Dx()*touched.Dy())
+	}
 	for class, list := range c.dirty {
 		if len(list) == 0 {
 			continue
 		}
-		if err := c.encodeDirty(frame, class, list); err != nil {
+		if err := c.encodeDirty(frame, clip, class, list); err != nil {
 			return nil, err
 		}
+	}
+	if clip != nil {
+		clip.changes.known = true // all were produced, so all were compared
 	}
 	c.splicer.Begin(&c.spare, count, len(c.out))
 	for m := 0; m < count; {
@@ -341,11 +367,18 @@ func (c *FrameCache) Encode(now time.Time) ([]byte, error) {
 		m = end
 	}
 	c.out = c.splicer.Finish(c.header, c.out)
+	c.stats.MCUs += uint64(total)
+	if keep {
+		copy(frame.version, c.before)
+		return c.out, nil
+	}
 	frame.index, c.spare = c.spare, frame.index
 	if total > 0 {
 		copy(frame.version, c.version)
 	}
-	c.stats.MCUs += uint64(total)
+	if clip != nil {
+		c.forget(frame, clip)
+	}
 	return c.out, nil
 }
 
@@ -426,9 +459,79 @@ func (c *FrameCache) decodeSource(frame *cachedFrame, class int, list []int32, a
 	return c.decoder.DecodeSized(c.sourceJPEG, atlas)
 }
 
+// beginClip marks the MCUs a clip picture changes as not cached, so that they
+// are produced. It reports whether the loop frame's cached data is to be kept
+// as it is, with the versions in c.before, instead of being replaced: that
+// loses the MCUs outside the clip that are about to be produced, while
+// replacing it loses the MCUs under the clip that are current.
+func (c *FrameCache) beginClip(frame *cachedFrame, clip *ClipPicture) bool {
+	if clip == nil {
+		return false
+	}
+	c.before = append(c.before[:0], frame.version...)
+	covered := c.forget(frame, clip)
+	current, stale := 0, 0
+	for m, version := range c.version {
+		if c.before[m] == version && frame.version[m] != version {
+			current++
+		}
+		if frame.version[m] != version {
+			stale++
+		}
+	}
+	return current > stale-covered
+}
+
+// clipGrid is the block of MCUs a clip picture touches.
+func (c *FrameCache) clipGrid(clip *ClipPicture) image.Rectangle {
+	return image.Rect(clip.rect.Min.X/c.grid.MCUWidth, clip.rect.Min.Y/c.grid.MCUHeight,
+		(clip.rect.Max.X-1)/c.grid.MCUWidth+1, (clip.rect.Max.Y-1)/c.grid.MCUHeight+1)
+}
+
+// forget marks the MCUs that a clip picture changes as not cached for a loop
+// frame and returns their number. Overlay versions start at 1, so version 0 is
+// never current. Until the picture has been compared with the loop frame,
+// every MCU it touches counts as changed.
+func (c *FrameCache) forget(frame *cachedFrame, clip *ClipPicture) int {
+	touched, count := c.clipGrid(clip), 0
+	for row := touched.Min.Y; row < touched.Max.Y; row++ {
+		for col := touched.Min.X; col < touched.Max.X; col++ {
+			if !clip.changes.known || clip.changes.mcus[(row-touched.Min.Y)*touched.Dx()+col-touched.Min.X] {
+				frame.version[row*c.grid.Cols+col] = 0
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// drawClipCell copies the part of a clip picture that lies in MCU m to the
+// MCU's cell of an atlas, which starts at byte offset to and holds the loop
+// frame's pixels. It notes whether that changed any.
+func (c *FrameCache) drawClipCell(atlas *image.RGBA, to int, clip *ClipPicture, m int) {
+	origin := image.Pt(m%c.grid.Cols*c.grid.MCUWidth, m/c.grid.Cols*c.grid.MCUHeight)
+	part := image.Rectangle{Min: origin, Max: origin.Add(image.Pt(c.grid.MCUWidth, c.grid.MCUHeight))}.Intersect(clip.rect)
+	if part.Empty() {
+		return
+	}
+	changed := false
+	for y := part.Min.Y; y < part.Max.Y; y++ {
+		from := clip.img.Pix[clip.img.PixOffset(part.Min.X-clip.rect.Min.X, y-clip.rect.Min.Y):][:part.Dx()*4]
+		into := atlas.Pix[to+(y-origin.Y)*atlas.Stride+(part.Min.X-origin.X)*4:][:len(from)]
+		if !bytes.Equal(into, from) {
+			changed = true
+			copy(into, from)
+		}
+	}
+	if !clip.changes.known {
+		touched := c.clipGrid(clip)
+		clip.changes.mcus[(m/c.grid.Cols-touched.Min.Y)*touched.Dx()+m%c.grid.Cols-touched.Min.X] = changed
+	}
+}
+
 // encodeDirty decodes, composites and encodes the listed MCUs of one class
 // as an atlas and indexes the result.
-func (c *FrameCache) encodeDirty(frame *cachedFrame, class int, list []int32) error {
+func (c *FrameCache) encodeDirty(frame *cachedFrame, clip *ClipPicture, class int, list []int32) error {
 	atlas, over, perRow := c.prepareAtlas(class, len(list))
 	if err := c.decodeSource(frame, class, list, atlas); err != nil {
 		return err
@@ -440,6 +543,9 @@ func (c *FrameCache) encodeDirty(frame *cachedFrame, class int, list []int32) er
 		origin := (int(m)/c.grid.Cols*c.grid.MCUHeight)*c.overlay.Stride + (int(m)%c.grid.Cols)*rowBytes
 		for y := 0; y < cellH; y++ {
 			copy(over.Pix[to+y*over.Stride:][:cellW*4], c.overlay.Pix[origin+y*c.overlay.Stride:])
+		}
+		if clip != nil {
+			c.drawClipCell(atlas, to, clip, int(m))
 		}
 	}
 	// Cells past the last MCU blend stale overlay pixels; their bits are not used.

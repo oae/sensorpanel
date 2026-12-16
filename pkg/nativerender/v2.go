@@ -1564,6 +1564,9 @@ func (r *Renderer) SensorReadings() map[string]bool {
 	for _, term := range r.buildSignatureTerms() {
 		add(term.binding)
 	}
+	for _, binding := range r.theme.Clips.bindings() {
+		add(binding)
+	}
 	return readings
 }
 

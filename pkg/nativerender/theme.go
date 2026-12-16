@@ -43,6 +43,8 @@ type Theme struct {
 	// Idle replaces the monochrome low-power dashboard with a full-colour
 	// layout while the panel is idle.
 	Idle *IdleLayout `json:"idle,omitempty"`
+	// Clips plays gestures over the background loop.
+	Clips *Clips `json:"clips,omitempty"`
 	// Variants offers alternative art the user can choose between; see
 	// Theme.ApplyVariant.
 	Variants *Variants `json:"variants,omitempty"`
@@ -335,6 +337,9 @@ func (t *Theme) Validate() error {
 	}
 	if err := t.validateVariants(); err != nil {
 		return fmt.Errorf("variants: %w", err)
+	}
+	if err := t.validateClips(); err != nil {
+		return fmt.Errorf("clips: %w", err)
 	}
 	if t.SchemaVersion < 2 {
 		return nil
