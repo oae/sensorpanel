@@ -33,9 +33,11 @@ type Variant struct {
 
 var variantIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// unsafeRelPath reports whether path would leave the theme directory.
+// unsafeRelPath reports whether path would leave the theme directory. Theme
+// files write paths with forward slashes, so "/etc/x" is rooted on every OS,
+// Windows included, where filepath.IsAbs alone would accept it.
 func unsafeRelPath(path string) bool {
-	return filepath.IsAbs(path) || strings.Contains(filepath.Clean(path), "..")
+	return !filepath.IsLocal(filepath.FromSlash(path)) || strings.HasPrefix(path, "/")
 }
 
 // validateVariants checks the variants block against the rest of the theme.
