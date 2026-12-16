@@ -7,6 +7,7 @@ Reads themes/night-flight/source/night-flight.html and writes
   assets/sprites/bubble.png, alert.png                 cropped, with alpha
   assets/idle-background.jpg                           the sleep-mode background
   assets/sprites.json                                  where each sprite sits on the canvas
+  assets/clips/clips.json, <clip>/<start>/frame_*.jpg  gestures, for pages that declare window.NF_CLIPS
 
 Everything is rendered at exactly 462x1920 with device scale factor 1 (the
 SVG's own size, not a preview scale). Frame k shows t = k/24 s; every
@@ -16,7 +17,9 @@ frame 0.
 Requires google-chrome-stable (or --chrome) and Pillow.
 
   scripts/render-night-flight                 everything
-  scripts/render-night-flight --only sprites  one part: frames, sprites, idle
+  scripts/render-night-flight --only sprites  one part: frames, sprites, idle, clips
+  scripts/render-night-flight --only clips --clip wave --clip talk
+                                              these clips, keeping the others
   scripts/render-night-flight --jobs 8 --quality 88
 
 A theme variant (another character) renders from its own source into its own
@@ -24,6 +27,14 @@ folder, leaving the shared sprites alone:
 
   scripts/render-night-flight --source themes/night-flight/source/night-flight-wanderer.html \\
       --assets-out themes/night-flight/assets/variants/wanderer --skip-sprites
+
+Clips are short gestures laid over the loop (docs/creating-themes.md, "Clips").
+The page lists them in window.NF_CLIPS as {id, frames, starts, track} and draws
+frame i of a clip started at loop frame S for ?layer=bg&t=..&clip=<id>&ct=..,
+with t = ((S+i) mod 144)/24 and ct = i/24. Only the part of the picture that
+differs from the plain loop is kept, as JPEGs of the loop's quality cut on its
+16 px grid. A JPEG block depends on nothing outside it, so such a crop decodes
+to the same pixels as a JPEG of the whole frame would: there is no seam.
 """
 import argparse
 import base64
@@ -31,6 +42,7 @@ import io
 import json
 import os
 import shutil
+import re
 import socket
 import struct
 import subprocess
@@ -42,11 +54,12 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageFilter
 
 WIDTH, HEIGHT = 462, 1920
 FPS, SECONDS = 24, 6
 FRAMES = FPS * SECONDS
+MCU = 16  # pixels per side of a 4:2:0 JPEG's unit, the grid clips are cut on
 
 
 def find_chrome(explicit):
@@ -121,6 +134,9 @@ class Chrome:
         if img.size != (WIDTH, HEIGHT):
             sys.exit(f"{name}: expected {WIDTH}x{HEIGHT}, got {img.size[0]}x{img.size[1]}")
         return img
+
+    def value(self, expression):
+        return self.call("Runtime.evaluate", returnByValue=True, expression=expression)["result"].get("value")
 
     def close(self):
         self.ws.close()
@@ -259,6 +275,178 @@ def render_idle(chrome, page, tmp, assets):
     return path.stat().st_size
 
 
+def declared_clips(chrome, page, tmp):
+    """The page's window.NF_CLIPS, checked; None when it declares none."""
+    browser = Chrome(chrome, page, tmp)
+    browser.shot("clips", "layer=bg&t=0")
+    clips = browser.value("window.NF_CLIPS || null")
+    browser.close()
+    if not clips:
+        return None
+    seen = set()
+    for clip in clips:
+        name, frames, starts = clip.get("id"), clip.get("frames"), clip.get("starts")
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", name) or name in seen:
+            sys.exit(f"NF_CLIPS: bad or repeated id {name!r}")
+        seen.add(name)
+        if not isinstance(frames, int) or frames < 1:
+            sys.exit(f"NF_CLIPS: {name} needs a number of frames")
+        if not starts or len(set(starts)) != len(starts) or any(not isinstance(s, int) or not 0 <= s < FRAMES for s in starts):
+            sys.exit(f"NF_CLIPS: {name} needs distinct starts within 0-{FRAMES - 1}")
+        clip["track"] = bool(clip.get("track"))
+        if clip["track"] and (frames != FRAMES or len(starts) != 1):
+            sys.exit(f"NF_CLIPS: the track {name} needs one start and {FRAMES} frames")
+    return clips
+
+
+def gesture_box(img, plain):
+    """The box, on the 16 px grid, in which a clip frame differs from the plain
+    loop frame, or None.
+
+    Chrome draws the edges of unchanged shapes slightly differently when
+    something else on the page changes: scattered lines one pixel wide, off by
+    up to about 110 levels and by up to 7 on the average of a 16x16 unit. Only
+    units with a solid, strong or widespread change locate the gesture. Inside
+    its box everything is taken from the clip frame, faint changes included.
+    """
+    r, g, b = ImageChops.difference(img, plain).split()
+    changed = ImageChops.lighter(ImageChops.lighter(r, g), b)
+
+    def units(mask):
+        return mask.reduce(MCU).point(lambda v: 255 if v else 0)
+
+    # The filter repeats the picture's border, which would make a line there solid.
+    inner = Image.new("L", changed.size)
+    inner.paste(changed.crop((1, 1, WIDTH - 1, HEIGHT - 1)), (1, 1))
+    solid = units(inner.filter(ImageFilter.MinFilter(3)).point(lambda v: 255 if v > 12 else 0))
+    strong = units(changed.point(lambda v: 255 if v > 150 else 0))
+    widespread = changed.reduce(MCU).point(lambda v: 255 if v >= 10 else 0)
+    box = ImageChops.lighter(ImageChops.lighter(solid, strong), widespread).getbbox()
+    if box is None:
+        return None
+    # The gesture's faint outskirts: one more unit on each side that has any.
+    faint = units(changed.point(lambda v: 255 if v > 8 else 0))
+    around = (max(box[0] - 1, 0), max(box[1] - 1, 0), min(box[2] + 1, faint.width), min(box[3] + 1, faint.height))
+    more = faint.crop(around).getbbox()
+    if more:
+        box = (min(box[0], around[0] + more[0]), min(box[1], around[1] + more[1]),
+               max(box[2], around[0] + more[2]), max(box[3], around[1] + more[3]))
+    return box[0] * MCU, box[1] * MCU, min(box[2] * MCU, WIDTH), min(box[3] * MCU, HEIGHT)
+
+
+def only_the_gesture(img, plain):
+    """The plain loop frame with the gesture's box taken from img, and the box."""
+    box = gesture_box(img, plain)
+    result = plain.copy()
+    if box:
+        result.paste(img.crop(box), box[:2])
+    return result, box
+
+
+def render_clips(chrome, page, tmp, assets, quality, jobs, only):
+    clips = declared_clips(chrome, page, tmp)
+    if clips is None:
+        if only:
+            sys.exit(f"{page.name} does not declare window.NF_CLIPS")
+        print("clips: the page declares none")
+        return 0
+    unknown = set(only or []) - {clip["id"] for clip in clips}
+    if unknown:
+        sys.exit(f"{page.name} does not declare {', '.join(sorted(unknown))}")
+    chosen = [clip for clip in clips if not only or clip["id"] in only]
+    shots = Path(tmp) / "clips"
+    shots.mkdir()
+
+    # Work through the loop frames: each one's plain picture, then every clip
+    # frame drawn over it, so the two are compared without keeping the loop.
+    by_loop_frame = [[] for _ in range(FRAMES)]
+    for clip in chosen:
+        for start in clip["starts"]:
+            for i in range(clip["frames"]):
+                by_loop_frame[(start + i) % FRAMES].append((clip["id"], start, i))
+    used = [k for k in range(FRAMES) if by_loop_frame[k]]
+    boxes, ends = {}, {}
+    lengths = {clip["id"]: clip["frames"] for clip in chosen}
+
+    def worker(j):
+        browser = Chrome(chrome, page, tmp)
+        try:
+            for k in used[j::jobs]:
+                plain = browser.shot(f"loop {k}", f"layer=bg&t={k / FPS:.6f}").convert("RGB")
+                for name, start, i in by_loop_frame[k]:
+                    img = browser.shot(f"{name} {start} {i}", f"layer=bg&t={k / FPS:.6f}&clip={name}&ct={i / FPS:.6f}").convert("RGB")
+                    img, boxes[name, start, i] = only_the_gesture(img, plain)
+                    if i in (0, lengths[name] - 1):
+                        ends[name, start, i] = max(high for _, high in ImageChops.difference(img, plain).getextrema())
+                    img.save(shots / f"{name}-{start}-{i}.png", compress_level=1)
+        finally:
+            browser.close()
+
+    with ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(worker, range(jobs)))
+
+    folder = assets / "clips"
+    manifest_path = folder / "clips.json"
+    kept = {}
+    if only and manifest_path.exists():
+        kept = {clip["id"]: clip for clip in json.loads(manifest_path.read_text())["clips"] if clip["id"] not in only}
+    elif folder.exists():
+        shutil.rmtree(folder)  # all of it was generated here
+    total = 0
+    rendered = {}
+    for clip in chosen:
+        name = clip["id"]
+        shutil.rmtree(folder / name, ignore_errors=True)
+        starts = []
+        for start in clip["starts"]:
+            found = [boxes[name, start, i] for i in range(clip["frames"]) if boxes[name, start, i]]
+            if not found:
+                print(f"warning: {name} at {start} never differs from the loop; leaving it out")
+                continue
+            # Already on the 16 px grid, or at the edge of the canvas.
+            box = (min(b[0] for b in found), min(b[1] for b in found), max(b[2] for b in found), max(b[3] for b in found))
+            out = folder / name / f"{start:03d}"
+            out.mkdir(parents=True)
+            size, seam = 0, 0
+            for i in range(clip["frames"]):
+                img = Image.open(shots / f"{name}-{start}-{i}.png")
+                path = out / f"frame_{i:04d}.jpg"
+                save_jpeg(img.crop(box), path, quality, 2)
+                size += path.stat().st_size
+                if i == clip["frames"] // 2:
+                    seam = seam_check(img, path, box, quality)
+            total += size
+            entry = "" if clip["track"] else f", first/last frame off the loop by {ends[name, start, 0]}/{ends[name, start, clip['frames'] - 1]}"
+            print(f"clip {name} at {start}: {box[2] - box[0]}x{box[3] - box[1]} at {box[0]},{box[1]}, "
+                  f"{clip['frames']} frames, {size / 1e6:.2f} MB, seam {seam}{entry}")
+            starts.append({"frame": start, "dir": f"{name}/{start:03d}",
+                           "rect": {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}})
+        if starts:
+            rendered[name] = {"id": name, "frames": clip["frames"], "track": clip["track"], "starts": starts}
+    # In the page's order, whatever was rendered again.
+    entries = [entry for clip in clips if (entry := rendered.get(clip["id"]) or kept.get(clip["id"]))]
+    if not entries:
+        sys.exit("no clip differs from the loop")
+    manifest = {"version": 1, "width": WIDTH, "height": HEIGHT, "loop_frames": FRAMES, "clips": entries}
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    return total
+
+
+def seam_check(img, crop_path, box, quality):
+    """How far the pasted crop is from a JPEG of the whole frame, at most.
+
+    Pillow's decoder smooths colour across blocks, so the crop's outermost
+    pixels, which have no neighbours to smooth with, are skipped; the panel's
+    decoder does not smooth.
+    """
+    whole = io.BytesIO()
+    save_jpeg(img, whole, quality, 2)
+    whole = Image.open(whole).convert("RGB").crop(box)
+    inner = (2, 2, whole.width - 2, whole.height - 2)
+    return max(high for _, high in
+               ImageChops.difference(whole.crop(inner), Image.open(crop_path).convert("RGB").crop(inner)).getextrema())
+
+
 def main():
     here = Path(__file__).resolve().parent
     theme = here.parent / "themes" / "night-flight"
@@ -266,13 +454,16 @@ def main():
     ap.add_argument("--theme", type=Path, default=theme, help="theme directory (default: themes/night-flight)")
     ap.add_argument("--source", type=Path, help="source page (default: <theme>/source/night-flight.html)")
     ap.add_argument("--assets-out", type=Path,
-                    help="folder that receives background/, idle-background.jpg and sprites (default: <theme>/assets)")
+                    help="folder that receives background/, clips/, idle-background.jpg and sprites (default: <theme>/assets)")
     ap.add_argument("--skip-sprites", action="store_true", help="leave the sprites and sprites.json alone")
-    ap.add_argument("--only", choices=["frames", "sprites", "idle"], help="render one part")
-    ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop frames")
+    ap.add_argument("--only", choices=["frames", "sprites", "idle", "clips"], help="render one part")
+    ap.add_argument("--clip", action="append", metavar="ID", help="with --only clips: render just this clip (repeatable)")
+    ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop and clip frames")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
     ap.add_argument("--chrome", help="Chrome binary")
     args = ap.parse_args()
+    if args.clip and args.only != "clips":
+        ap.error("--clip goes with --only clips")
 
     page = (args.source or args.theme / "source" / "night-flight.html").resolve()
     assets = args.assets_out or args.theme / "assets"
@@ -287,6 +478,8 @@ def main():
             sizes["idle background"] = render_idle(chrome, page, tmp, assets)
         if args.only in (None, "frames"):
             sizes["frames"] = render_frames(chrome, page, tmp, assets, args.quality, args.jobs)
+        if args.only in (None, "clips"):
+            sizes["clips"] = render_clips(chrome, page, tmp, assets, args.quality, args.jobs, args.clip)
     total = 0
     for k, v in sizes.items():
         total += v
