@@ -63,7 +63,10 @@ func (r *Renderer) NewClipPlayer(rng *rand.Rand) *ClipPlayer {
 	config := r.theme.Clips
 	p := &ClipPlayer{
 		position: r.loopPosition, fps: r.backgroundFPS, loop: int64(len(r.backgroundPaths)),
-		clips: r.clips.clips, rng: rng, reaction: config.Reaction,
+		clips: map[string]*ManifestClip{}, rng: rng, reaction: config.Reaction,
+	}
+	for id, clip := range r.clips.clips {
+		p.clips[id] = clip.ManifestClip
 	}
 	// The manifest decides which clips exist; triggers for others do nothing.
 	known := func(id string, track bool) *ManifestClip {
@@ -168,7 +171,7 @@ func (p *ClipPlayer) Next(now time.Time, data map[string]interface{}, active boo
 }
 
 func trackFrame(track *ManifestClip, position, loop int64) ClipFrame {
-	start := track.Starts[0].Frame
+	start := track.Starts[0]
 	return ClipFrame{Clip: track.ID, Start: start, Frame: int((position%loop - int64(start) + loop) % loop)}
 }
 
@@ -176,7 +179,7 @@ func trackFrame(track *ManifestClip, position, loop int64) ClipFrame {
 func (p *ClipPlayer) plan(clip *ManifestClip, position int64, idle bool) clipRun {
 	wait := p.loop
 	for _, start := range clip.Starts {
-		wait = min(wait, ((int64(start.Frame)-position)%p.loop+p.loop)%p.loop)
+		wait = min(wait, ((int64(start)-position)%p.loop+p.loop)%p.loop)
 	}
 	return clipRun{clip: clip, from: position + wait, idle: idle}
 }
@@ -288,7 +291,7 @@ func (r *Renderer) ActiveTrack(now time.Time, data map[string]interface{}) (Clip
 	}
 	for _, track := range r.theme.Clips.Tracks {
 		if clip := r.clips.clips[track.Clip]; clip != nil && clip.Track && bindingTruthy(data, track.While) {
-			return trackFrame(clip, r.loopPosition(now), int64(len(r.backgroundPaths))), true
+			return trackFrame(clip.ManifestClip, r.loopPosition(now), int64(len(r.backgroundPaths))), true
 		}
 	}
 	return ClipFrame{}, false

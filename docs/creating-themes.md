@@ -224,7 +224,7 @@ character. `variants` is optional and sits at the top level:
   sequence's frame count, FPS and pattern, stays the theme's. Keep the default
   option's overrides empty so the base paths are its art.
 - An option may replace `clips.manifest` (`clips_manifest`, see
-  [Clips](#clips)). Clips are cut from one background loop, so an option with its
+  [Clips](#clips)). Clips are stored as differences from one background loop, so an option with its
   own loop and no `clips_manifest` plays no clips.
 - All paths stay inside the theme directory; absolute paths and `..` are
   rejected by validation, as is an override of an unknown or non-image asset.
@@ -286,37 +286,47 @@ place of a waiting gesture, plays over a track (which resumes afterwards), and
 cuts off a clip that is still running at its start frame, so it never waits
 longer than the distance between two starts. The newest reaction wins.
 
-The manifest names the pictures. Render scripts generate it, one per background
-loop:
+The manifest lists the clips. Render scripts generate it, one per background loop:
 
 ```json
 {
-  "version": 1, "width": 462, "height": 1920, "loop_frames": 144,
+  "version": 2, "width": 462, "height": 1920, "loop_frames": 144,
   "clips": [
-    {"id": "wave", "frames": 48, "track": false, "starts": [
-      {"frame": 0, "dir": "wave/000", "rect": {"x": 0, "y": 112, "width": 462, "height": 480}},
-      {"frame": 72, "dir": "wave/072", "rect": {"x": 0, "y": 112, "width": 462, "height": 480}}
-    ]}
+    {"id": "wave", "frames": 48, "track": false, "starts": [0, 72], "dir": "wave", "tiles": 26817}
   ]
 }
 ```
 
 - Frame `i` (from 0) of a clip started at loop frame `S` is drawn over loop frame
-  `(S + i) mod loop_frames`. Its picture is `frame_<i>.jpg` with four digits, in
-  `dir` relative to the manifest, and covers `rect` of the canvas.
+  `(S + i) mod loop_frames`.
 - A track has one start and exactly `loop_frames` frames.
 - `width`, `height` and `loop_frames` must match the theme's canvas and loop, and
   the loop frames must have the canvas's size. A manifest that does not fit, or
-  pictures that are missing, disable the clips with a warning; a manifest that
-  does not exist does the same, so art can be added later.
-- Store pictures as JPEGs with the quality and 4:2:0 subsampling of the loop, and
-  put `rect` on the 16 px grid (the canvas's right and bottom edge may cut it).
-  Each 16 px block of a JPEG is coded on its own, so such a crop decodes to the
-  pixels a JPEG of the whole frame would have, and no seam can show.
+  files that are missing, disable the clips with a warning; a manifest that does
+  not exist does the same, so art can be added later.
+
+The pictures are stored as 16x16 px tiles, on a grid from the canvas's top left
+corner: only where a clip frame differs from its loop frame, and each distinct
+tile only once per clip, however many frames and starts show it. `dir`, relative
+to the manifest, holds:
+
+- `sheet_0000.jpg`, `sheet_0001.jpg`, ...: the `tiles` distinct tiles, 32 to a row
+  and 512 to a sheet, in the order in which the frames first use them. The last
+  sheet has only the rows it needs. A tile cut by the canvas's right or bottom
+  edge is filled up by repeating its last column or row.
+- `tiles.gz`: for each start, frame by frame, which tiles the frame shows and
+  where. The comment at the top of `pkg/nativerender/clippictures.go` defines the
+  bytes.
+
+Store the sheets with the quality and 4:2:0 subsampling of the loop. A JPEG codes
+every 16 px block on its own, so the tiles decode to the pixels a JPEG of the
+whole frame would have, and no seam can show. Tiles that are left out show the
+loop frame, so clips have to be rendered again when the loop changes.
 
 For Night Flight, `scripts/render-night-flight --only clips` renders the clips
 that the source page lists in `window.NF_CLIPS` and writes the manifest (add
-`--clip wave` to redo one); the script's header describes what a page has to
+`--clip wave` to redo one). It refuses to when the loop frames in `background/`
+are not the ones the page gives. The script's header describes what a page has to
 provide.
 
 Check a frame without a panel with `theme snapshot-native`:

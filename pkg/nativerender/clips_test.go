@@ -2,6 +2,8 @@ package nativerender
 
 import (
 	"bytes"
+	"compress/gzip"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"image"
@@ -27,13 +29,21 @@ const (
 
 var clipEpoch = time.Date(2026, 3, 4, 12, 0, 0, 0, time.UTC) // shows loop frame 0
 
-// clipFixtures are the clips of the test loop. "odd" is not aligned to MCUs.
-var clipFixtures = []ManifestClip{
-	{ID: "wave", Frames: 8, Starts: []ClipStart{{Frame: 0, Rect: Rect{32, 16, 46, 64}}, {Frame: 12, Rect: Rect{16, 16, 62, 64}}}},
-	{ID: "blink", Frames: 3, Starts: []ClipStart{{Frame: 0, Rect: Rect{16, 32, 32, 16}}, {Frame: 6, Rect: Rect{16, 32, 32, 16}}, {Frame: 12, Rect: Rect{16, 32, 32, 16}}, {Frame: 18, Rect: Rect{16, 32, 32, 16}}}},
-	{ID: "vibe", Frames: 16, Starts: []ClipStart{{Frame: 0, Rect: Rect{0, 0, 78, 96}}, {Frame: 12, Rect: Rect{0, 0, 78, 96}}}},
-	{ID: "odd", Frames: 5, Starts: []ClipStart{{Frame: 0, Rect: Rect{5, 7, 21, 35}}}},
-	{ID: "talk", Frames: clipLoop, Track: true, Starts: []ClipStart{{Frame: 0, Rect: Rect{32, 64, 16, 16}}}},
+// clipFixture is a clip of the test loop: what its frames draw inside one
+// rectangle per start.
+type clipFixture struct {
+	ManifestClip
+	rects []Rect
+}
+
+// "odd" does not fill whole tiles, "vibe" needs more than one sheet, and the
+// first and last frame of "wave" are the loop's.
+var clipFixtures = []clipFixture{
+	{ManifestClip{ID: "wave", Frames: 8, Starts: []int{0, 12}}, []Rect{{32, 16, 46, 64}, {16, 16, 62, 64}}},
+	{ManifestClip{ID: "blink", Frames: 3, Starts: []int{0, 6, 12, 18}}, []Rect{{16, 32, 32, 16}, {16, 32, 32, 16}, {16, 32, 32, 16}, {16, 32, 32, 16}}},
+	{ManifestClip{ID: "vibe", Frames: 16, Starts: []int{0, 12}}, []Rect{{0, 0, 78, 112}, {0, 0, 78, 112}}},
+	{ManifestClip{ID: "odd", Frames: 5, Starts: []int{0}}, []Rect{{5, 7, 21, 35}}},
+	{ManifestClip{ID: "talk", Frames: clipLoop, Track: true, Starts: []int{0}}, []Rect{{32, 64, 16, 16}}},
 }
 
 func clipLoopImage(frame int) *image.RGBA {
@@ -47,10 +57,15 @@ func clipLoopImage(frame int) *image.RGBA {
 	return img
 }
 
-// clipImage is the loop's picture with a gesture drawn inside rect.
-func clipImage(clip ManifestClip, start ClipStart, frame int) *image.RGBA {
-	img := clipLoopImage((start.Frame + frame) % clipLoop)
-	rect := image.Rect(start.Rect.X, start.Rect.Y, start.Rect.X+start.Rect.Width, start.Rect.Y+start.Rect.Height)
+// clipImage is the loop's picture with a gesture drawn inside the rectangle of
+// the clip's start.
+func clipImage(clip clipFixture, start, frame int) *image.RGBA {
+	img := clipLoopImage((clip.Starts[start] + frame) % clipLoop)
+	if clip.ID == "wave" && (frame == 0 || frame == clip.Frames-1) {
+		return img
+	}
+	area := clip.rects[start]
+	rect := image.Rect(area.X, area.Y, area.X+area.Width, area.Y+area.Height)
 	for y := rect.Min.Y; y < rect.Max.Y; y++ {
 		for x := rect.Min.X; x < rect.Max.X; x++ {
 			if (x*3+y*2+frame*7)%23 < 12 {
@@ -89,13 +104,84 @@ func writeManifest(t testing.TB, dir string, manifest ClipManifest) {
 	writeFile(t, filepath.Join(dir, "clips", "clips.json"), data)
 }
 
-func testManifest() ClipManifest {
-	manifest := ClipManifest{Version: 1, Width: clipWidth, Height: clipHeight, LoopFrames: clipLoop}
-	for _, clip := range clipFixtures {
-		clip.Starts = append([]ClipStart(nil), clip.Starts...)
-		for i := range clip.Starts {
-			clip.Starts[i].Dir = fmt.Sprintf("%s/%03d", clip.ID, clip.Starts[i].Frame)
+// packTiles writes the sheets and the tile list of a clip, as the render script
+// does, and returns the clip's entry in the manifest. picture draws a clip
+// frame and loop a loop frame.
+func packTiles(t testing.TB, dir string, clip ManifestClip, loop func(frame int) *image.RGBA, picture func(start, frame int) *image.RGBA) ManifestClip {
+	t.Helper()
+	tileAt := func(img *image.RGBA, cell int) string {
+		cols := clipCols(img.Rect.Dx())
+		pixels := make([]byte, 0, clipTileSize*clipTileSize*4)
+		for y := cell / cols * clipTileSize; y < (cell/cols+1)*clipTileSize; y++ {
+			for x := cell % cols * clipTileSize; x < (cell%cols+1)*clipTileSize; x++ {
+				at := img.PixOffset(min(x, img.Rect.Dx()-1), min(y, img.Rect.Dy()-1))
+				pixels = append(pixels, img.Pix[at:at+4]...)
+			}
 		}
+		return string(pixels)
+	}
+	var tiles []string
+	numbers := map[string]int{}
+	var list []byte
+	for index, start := range clip.Starts {
+		for frame := 0; frame < clip.Frames; frame++ {
+			under, img := loop((start+frame)%clipLoop), picture(index, frame)
+			count, last, expected := 0, -1, len(tiles)
+			var entries []byte
+			for cell := 0; cell < clipCols(img.Rect.Dx())*clipCols(img.Rect.Dy()); cell++ {
+				tile := tileAt(img, cell)
+				if tile == tileAt(under, cell) {
+					continue
+				}
+				number, ok := numbers[tile]
+				if !ok {
+					number = len(tiles)
+					numbers[tile] = number
+					tiles = append(tiles, tile)
+				}
+				delta := (number - expected) * 2
+				if delta < 0 {
+					delta = -delta - 1
+				}
+				entries = binary.AppendUvarint(entries, uint64(cell-last-1))
+				entries = binary.AppendUvarint(entries, uint64(delta))
+				count, last, expected = count+1, cell, number+1
+			}
+			list = append(binary.AppendUvarint(list, uint64(count)), entries...)
+		}
+	}
+	clip.Dir, clip.Tiles = clip.ID, len(tiles)
+	for number := 0; number*sheetTiles < len(tiles); number++ {
+		width, height := sheetSize(len(tiles), number)
+		sheet := image.NewRGBA(image.Rect(0, 0, width, height))
+		for place, tile := range tiles[number*sheetTiles : min((number+1)*sheetTiles, len(tiles))] {
+			for y := 0; y < clipTileSize; y++ {
+				copy(sheet.Pix[sheet.PixOffset(place%sheetCols*clipTileSize, place/sheetCols*clipTileSize+y):], tile[y*clipTileSize*4:][:clipTileSize*4])
+			}
+		}
+		writeFile(t, sheetPath(filepath.Join(dir, clip.Dir), number), encodeClipJPEG(t, sheet))
+	}
+	writeTileList(t, filepath.Join(dir, clip.Dir), list)
+	return clip
+}
+
+func writeTileList(t testing.TB, dir string, list []byte) {
+	t.Helper()
+	var packed bytes.Buffer
+	writer := gzip.NewWriter(&packed)
+	_, _ = writer.Write(list)
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "tiles.gz"), packed.Bytes())
+}
+
+func testManifest() ClipManifest {
+	manifest := ClipManifest{Version: 2, Width: clipWidth, Height: clipHeight, LoopFrames: clipLoop}
+	for _, fixture := range clipFixtures {
+		clip := fixture.ManifestClip
+		clip.Starts = append([]int(nil), clip.Starts...)
+		clip.Dir, clip.Tiles = clip.ID, 1
 		manifest.Clips = append(manifest.Clips, clip)
 	}
 	return manifest
@@ -109,14 +195,9 @@ func clipThemeDir(t testing.TB) string {
 		writeFile(t, filepath.Join(dir, "loop", fmt.Sprintf("frame_%04d.jpg", frame+1)), encodeClipJPEG(t, clipLoopImage(frame)))
 	}
 	manifest := testManifest()
-	for _, clip := range manifest.Clips {
-		for _, start := range clip.Starts {
-			rect := image.Rect(start.Rect.X, start.Rect.Y, start.Rect.X+start.Rect.Width, start.Rect.Y+start.Rect.Height)
-			for frame := 0; frame < clip.Frames; frame++ {
-				writeFile(t, filepath.Join(dir, "clips", start.Dir, fmt.Sprintf("frame_%04d.jpg", frame)),
-					encodeClipJPEG(t, clipImage(clip, start, frame).SubImage(rect)))
-			}
-		}
+	for i, fixture := range clipFixtures {
+		manifest.Clips[i] = packTiles(t, filepath.Join(dir, "clips"), manifest.Clips[i], clipLoopImage,
+			func(start, frame int) *image.RGBA { return clipImage(fixture, start, frame) })
 	}
 	writeManifest(t, dir, manifest)
 	return dir
@@ -192,39 +273,109 @@ func decodeWhole(t testing.TB, data []byte, r *Renderer) *image.RGBA {
 	return img
 }
 
-// A crop laid over the loop frame gives exactly the pixels of the whole clip
-// frame stored as one JPEG: no seam, and the right place in either
-// orientation.
+// The tiles laid over the loop frame give exactly the pixels of the whole clip
+// frame stored as one JPEG: no seam, and the right place in either orientation,
+// even when the sheets do not all fit in memory.
 func TestClipPictureEqualsTheWholeFrame(t *testing.T) {
 	dir := clipThemeDir(t)
 	for _, angle := range []int{-1, 90} {
-		t.Run(fmt.Sprint(angle), func(t *testing.T) {
-			r := newClipRenderer(t, clipTheme(), dir, angle)
-			for _, clip := range clipFixtures {
-				if clip.ID == "odd" {
-					continue // only MCU-aligned crops are free of seams
-				}
-				for _, start := range clip.Starts {
-					for frame := 0; frame < clip.Frames; frame++ {
-						picture, err := r.ClipPicture(ClipFrame{clip.ID, start.Frame, frame})
-						if err != nil {
-							t.Fatal(err)
-						}
-						got := r.RenderBackground(r.LoopFrameTime(clipEpoch, start.Frame+frame))
-						r.DrawClip(got, picture)
-						data := encodeClipJPEG(t, clipImage(clip, start, frame))
-						if angle >= 0 {
-							if data, err = jpegcodec.RotateJPEG(data, angle); err != nil {
+		for _, limit := range []int{maxClipSheets, 1} {
+			t.Run(fmt.Sprint(angle, limit), func(t *testing.T) {
+				r := newClipRenderer(t, clipTheme(), dir, angle)
+				r.clips.limit = limit
+				for _, clip := range clipFixtures {
+					for index, start := range clip.Starts {
+						for frame := 0; frame < clip.Frames; frame++ {
+							picture, err := r.ClipPicture(ClipFrame{clip.ID, start, frame})
+							if err != nil {
 								t.Fatal(err)
 							}
-						}
-						if want := decodeWhole(t, data, r); !bytes.Equal(got.Pix, want.Pix) {
-							t.Fatalf("%s start %d frame %d differs from the whole frame", clip.ID, start.Frame, frame)
+							got := r.RenderBackground(r.LoopFrameTime(clipEpoch, start+frame))
+							r.DrawClip(got, picture)
+							data := encodeClipJPEG(t, clipImage(clip, index, frame))
+							if angle >= 0 {
+								if data, err = jpegcodec.RotateJPEG(data, angle); err != nil {
+									t.Fatal(err)
+								}
+							}
+							want := decodeWhole(t, data, r)
+							if angle >= 0 && r.backgroundDecoder == nil {
+								// Without TurboJPEG a JPEG is turned by coding it
+								// again, which is not exact for tiles cut by the
+								// edge: leave those out.
+								whole := clipWidth / clipTileSize * clipTileSize * got.Stride
+								got.Pix, want.Pix = got.Pix[:whole], want.Pix[:whole]
+							}
+							if !bytes.Equal(got.Pix, want.Pix) {
+								t.Fatalf("%s start %d frame %d differs from the whole frame", clip.ID, start, frame)
+							}
 						}
 					}
 				}
-			}
+				if sheets := len(r.clips.sheets); (limit == 1) != (sheets <= 2) {
+					t.Errorf("%d sheets in memory with a limit of %d", sheets, limit)
+				}
+			})
+		}
+	}
+}
+
+// Only tiles that differ from the loop are stored, and equal ones once.
+func TestClipTilesAreShared(t *testing.T) {
+	r := newClipRenderer(t, clipTheme(), clipThemeDir(t), -1)
+	for id, want := range map[string]int{"wave": 0, "blink": 2, "odd": 6, "talk": 1} {
+		picture, err := r.ClipPicture(ClipFrame{Clip: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(picture.tiles) != want {
+			t.Errorf("%s shows %d tiles in its first frame, want %d", id, len(picture.tiles), want)
+		}
+	}
+	// A picture that does not move, at two starts over a loop that does not
+	// either, needs each tile once.
+	still := func() *image.RGBA { return image.NewRGBA(image.Rect(0, 0, clipWidth, clipHeight)) }
+	clip := packTiles(t, t.TempDir(), ManifestClip{ID: "still", Frames: 4, Starts: []int{0, 12}},
+		func(int) *image.RGBA { return still() },
+		func(_, _ int) *image.RGBA {
+			img := still()
+			img.Set(3, 3, color.White)
+			img.Set(40, 100, color.White)
+			return img
 		})
+	if clip.Tiles != 2 {
+		t.Errorf("%d tiles, want 2", clip.Tiles)
+	}
+}
+
+func TestLoadClipTilesRejectsBadLists(t *testing.T) {
+	clip := &ManifestClip{ID: "x", Frames: 2, Starts: []int{0}, Dir: "x", Tiles: 2}
+	for name, test := range map[string]struct {
+		list []byte
+		ok   bool
+	}{
+		"good":            {[]byte{2, 0, 0, 3, 0, 1, 1, 3}, true}, // tiles 0 and 1, then 0 again
+		"cut":             {[]byte{2, 0, 0, 3, 0, 1, 1}, false},
+		"longer":          {[]byte{2, 0, 0, 3, 0, 1, 1, 3, 0}, false},
+		"unused tile":     {[]byte{1, 0, 0, 1, 1, 1}, false},
+		"unknown tile":    {[]byte{2, 0, 0, 3, 0, 1, 1, 0}, false},
+		"skipped tile":    {[]byte{2, 0, 2, 3, 0, 1, 1, 3}, false},
+		"negative tile":   {[]byte{2, 0, 0, 3, 0, 1, 1, 5}, false},
+		"outside":         {[]byte{2, 0, 0, 9, 0, 1, 1, 3}, false},
+		"oversized count": {[]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f}, false},
+		"empty":           {nil, false},
+	} {
+		dir := t.TempDir()
+		writeFile(t, sheetPath(dir, 0), nil)
+		writeTileList(t, dir, test.list)
+		if _, err := loadClipTiles(dir, clip, 6); (err == nil) != test.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "tiles.gz"), []byte("not gzip"))
+	if _, err := loadClipTiles(dir, clip, 6); err == nil {
+		t.Error("a file that is not gzip was accepted")
 	}
 }
 
@@ -252,12 +403,17 @@ func TestClipFollowsBackgroundOpacity(t *testing.T) {
 	theme := clipTheme()
 	theme.BackgroundSequence.Opacity = 0.5
 	r := newClipRenderer(t, theme, clipThemeDir(t), -1)
-	picture, err := r.ClipPicture(ClipFrame{"wave", 0, 0})
+	picture, err := r.ClipPicture(ClipFrame{"wave", 0, 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < len(picture.img.Pix); i += 4 {
-		if picture.img.Pix[i] > 128 {
+	img := image.NewRGBA(picture.bounds)
+	r.DrawClip(img, picture)
+	if len(picture.tiles) == 0 {
+		t.Fatal("no tiles")
+	}
+	for i := 0; i < len(img.Pix); i += 4 {
+		if img.Pix[i] > 128 {
 			t.Fatal("the clip is brighter than the dimmed loop can be")
 		}
 	}
@@ -282,86 +438,92 @@ func TestLoopFrameTime(t *testing.T) {
 func TestFrameCacheWithClips(t *testing.T) {
 	dir := clipThemeDir(t)
 	for _, backend := range frameCacheBackends() {
-		t.Run(backend, func(t *testing.T) {
-			r := newClipRenderer(t, clipTheme(), dir, 90)
-			if r.backgroundDecoder == nil {
-				t.Skip("the renderer has no background decoder in this build")
-			}
-			cache, err := r.NewFrameCache(80, backend)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cache.Close()
-			plain, err := jpegcodec.NewEncoder(jpegcodec.Config{Width: r.OutputWidth(), Height: r.OutputHeight(), Quality: 80, Backend: backend})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer plain.Close()
-			rng := rand.New(rand.NewSource(3))
-			player := r.NewClipPlayer(rand.New(rand.NewSource(4)))
-			overlay := image.NewRGBA(image.Rect(0, 0, r.OutputWidth(), r.OutputHeight()))
-			canvas := image.NewRGBA(overlay.Rect)
-			values := map[string]interface{}{"react_seq": 0, "react": "", "talking": false, "n": 0}
-			data := map[string]interface{}{"external": values}
-			now, played, without := clipEpoch, map[string]int{}, 0
-			for frame := 0; frame < 3000; frame++ {
-				if frame%24 == 0 {
-					values["n"] = frame / 72 // the overlay changes under the clips
-					r.RenderOutputOverlayInto(overlay, data, now)
-					if err := cache.SetOverlay(overlay, now); err != nil {
-						t.Fatal(err)
-					}
-				}
-				if rng.Intn(60) == 0 {
-					values["talking"] = !values["talking"].(bool)
-				}
-				if rng.Intn(80) == 0 {
-					values["react_seq"] = frame
-					values["react"] = []string{"wave", "vibe", "odd", "nonsense"}[rng.Intn(4)]
-				}
-				var picture *ClipPicture
-				if clip, ok := player.Next(now, data, true); ok {
-					if (clip.Start+clip.Frame)%clipLoop != r.backgroundIndex(now) {
-						t.Fatalf("frame %d: %+v over loop frame %d", frame, clip, r.backgroundIndex(now))
-					}
-					if picture, err = r.ClipPicture(clip); err != nil {
-						t.Fatal(err)
-					}
-					played[clip.Clip]++
-				} else {
-					without++
-				}
-				got, err := cache.EncodeClip(now, picture)
-				if err != nil {
-					t.Fatal(err)
-				}
-				r.RenderBackgroundInto(canvas, now)
-				r.DrawClip(canvas, picture)
-				r.Composite(canvas, overlay)
-				want, err := plain.Encode(canvas)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !bytes.Equal(got, want) {
-					t.Fatalf("frame %d, clips so far %v: cached JPEG differs from the plain one", frame, played)
-				}
-				step := 1
-				if choice := rng.Intn(20); choice < 2 {
-					step = choice * 2 // the same frame again, or a skipped one
-				}
-				now = now.Add(time.Duration(step) * time.Second / 24)
-			}
-			for _, clip := range clipFixtures {
-				if played[clip.ID] == 0 {
-					t.Errorf("%s never played: %v", clip.ID, played)
-				}
-			}
-			stats := cache.Stats()
-			if without == 0 || stats.FullFrames*4 > stats.Frames {
-				t.Errorf("the mix does not test splicing: %d frames without a clip, %+v", without, stats)
-			}
-		})
+		testFrameCacheWithClips(t, dir, backend, 90)
+		// The cut edge of the canvas comes first, so tiles straddle MCUs.
+		testFrameCacheWithClips(t, dir, backend, 270)
 	}
+}
+
+func testFrameCacheWithClips(t *testing.T, dir, backend string, angle int) {
+	t.Run(fmt.Sprint(backend, angle), func(t *testing.T) {
+		r := newClipRenderer(t, clipTheme(), dir, angle)
+		if r.backgroundDecoder == nil {
+			t.Skip("the renderer has no background decoder in this build")
+		}
+		cache, err := r.NewFrameCache(80, backend)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cache.Close()
+		plain, err := jpegcodec.NewEncoder(jpegcodec.Config{Width: r.OutputWidth(), Height: r.OutputHeight(), Quality: 80, Backend: backend})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer plain.Close()
+		rng := rand.New(rand.NewSource(3))
+		player := r.NewClipPlayer(rand.New(rand.NewSource(4)))
+		overlay := image.NewRGBA(image.Rect(0, 0, r.OutputWidth(), r.OutputHeight()))
+		canvas := image.NewRGBA(overlay.Rect)
+		values := map[string]interface{}{"react_seq": 0, "react": "", "talking": false, "n": 0}
+		data := map[string]interface{}{"external": values}
+		now, played, without := clipEpoch, map[string]int{}, 0
+		for frame := 0; frame < 3000; frame++ {
+			if frame%24 == 0 {
+				values["n"] = frame / 72 // the overlay changes under the clips
+				r.RenderOutputOverlayInto(overlay, data, now)
+				if err := cache.SetOverlay(overlay, now); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if rng.Intn(60) == 0 {
+				values["talking"] = !values["talking"].(bool)
+			}
+			if rng.Intn(80) == 0 {
+				values["react_seq"] = frame
+				values["react"] = []string{"wave", "vibe", "odd", "nonsense"}[rng.Intn(4)]
+			}
+			var picture *ClipPicture
+			if clip, ok := player.Next(now, data, true); ok {
+				if (clip.Start+clip.Frame)%clipLoop != r.backgroundIndex(now) {
+					t.Fatalf("frame %d: %+v over loop frame %d", frame, clip, r.backgroundIndex(now))
+				}
+				if picture, err = r.ClipPicture(clip); err != nil {
+					t.Fatal(err)
+				}
+				played[clip.Clip]++
+			} else {
+				without++
+			}
+			got, err := cache.EncodeClip(now, picture)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.RenderBackgroundInto(canvas, now)
+			r.DrawClip(canvas, picture)
+			r.Composite(canvas, overlay)
+			want, err := plain.Encode(canvas)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("frame %d, clips so far %v: cached JPEG differs from the plain one", frame, played)
+			}
+			step := 1
+			if choice := rng.Intn(20); choice < 2 {
+				step = choice * 2 // the same frame again, or a skipped one
+			}
+			now = now.Add(time.Duration(step) * time.Second / 24)
+		}
+		for _, clip := range clipFixtures {
+			if played[clip.ID] == 0 {
+				t.Errorf("%s never played: %v", clip.ID, played)
+			}
+		}
+		stats := cache.Stats()
+		if without == 0 || stats.FullFrames*4 > stats.Frames {
+			t.Errorf("the mix does not test splicing: %d frames without a clip, %+v", without, stats)
+		}
+	})
 }
 
 func TestLoadClips(t *testing.T) {
@@ -399,12 +561,13 @@ func TestLoadClips(t *testing.T) {
 		t.Fatal("a nil player plays")
 	}
 	for name, change := range map[string]func(string, *Theme){
-		"missing picture": func(dir string, _ *Theme) {
-			_ = os.Remove(filepath.Join(dir, "clips", "wave", "012", "frame_0003.jpg"))
+		"missing sheet": func(dir string, _ *Theme) {
+			_ = os.Remove(filepath.Join(dir, "clips", "wave", "sheet_0000.jpg"))
 		},
-		"not JSON": func(dir string, _ *Theme) { writeFile(t, filepath.Join(dir, "clips", "clips.json"), []byte("{")) },
+		"missing tile list": func(dir string, _ *Theme) { _ = os.Remove(filepath.Join(dir, "clips", "wave", "tiles.gz")) },
+		"not JSON":          func(dir string, _ *Theme) { writeFile(t, filepath.Join(dir, "clips", "clips.json"), []byte("{")) },
 		"other loop": func(dir string, _ *Theme) {
-			writeManifest(t, dir, ClipManifest{Version: 1, Width: clipWidth, Height: clipHeight, LoopFrames: 12})
+			writeManifest(t, dir, ClipManifest{Version: 2, Width: clipWidth, Height: clipHeight, LoopFrames: 12})
 		},
 	} {
 		r, err := load(t, change)
@@ -423,18 +586,17 @@ func TestClipManifestValidate(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, change := range map[string]func(*ClipManifest){
-		"version":          func(m *ClipManifest) { m.Version = 2 },
+		"version":          func(m *ClipManifest) { m.Version = 1 },
 		"required":         func(m *ClipManifest) { m.LoopFrames = 0 },
 		"clip id":          func(m *ClipManifest) { m.Clips[0].ID = "../x" },
 		"duplicate":        func(m *ClipManifest) { m.Clips[1].ID = "wave" },
 		"0 frames":         func(m *ClipManifest) { m.Clips[0].Frames = 0 },
 		"no starts":        func(m *ClipManifest) { m.Clips[0].Starts = nil },
 		"one start":        func(m *ClipManifest) { m.Clips[4].Frames = 12 },
-		"repeated start":   func(m *ClipManifest) { m.Clips[0].Starts[1].Frame = 0 },
-		"invalid":          func(m *ClipManifest) { m.Clips[0].Starts[0].Frame = clipLoop },
-		"unsafe directory": func(m *ClipManifest) { m.Clips[0].Starts[0].Dir = "../other" },
-		"outside":          func(m *ClipManifest) { m.Clips[0].Starts[0].Rect.Width = 47 },
-		"outside the":      func(m *ClipManifest) { m.Clips[0].Starts[0].Rect.Height = 0 },
+		"repeated start":   func(m *ClipManifest) { m.Clips[0].Starts[1] = 0 },
+		"invalid":          func(m *ClipManifest) { m.Clips[0].Starts[0] = clipLoop },
+		"unsafe directory": func(m *ClipManifest) { m.Clips[0].Dir = "../other" },
+		"0 tiles":          func(m *ClipManifest) { m.Clips[0].Tiles = 0 },
 	} {
 		manifest := testManifest()
 		change(&manifest)

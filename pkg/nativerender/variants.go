@@ -24,8 +24,8 @@ type Variant struct {
 	Label string `json:"label,omitempty"`
 	// BackgroundSequencePath replaces background_sequence.path.
 	BackgroundSequencePath string `json:"background_sequence_path,omitempty"`
-	// ClipsManifest replaces clips.manifest. Clips are cut from one background
-	// loop, so a variant with its own loop and no manifest has no clips.
+	// ClipsManifest replaces clips.manifest. Clips are stored as differences from
+	// one background loop, so a variant with its own loop and no manifest has no clips.
 	ClipsManifest string `json:"clips_manifest,omitempty"`
 	// Assets replaces the path of assets by asset id.
 	Assets map[string]string `json:"assets,omitempty"`

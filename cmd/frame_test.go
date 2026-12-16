@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -225,35 +226,41 @@ func loadClipTheme(t *testing.T) *nativerender.Renderer {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	dir := t.TempDir()
-	picture := func(path string, size int, shade uint8) {
-		img := image.NewRGBA(image.Rect(0, 0, size, size))
+	write := func(path string, data []byte) {
+		path = filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A picture of 16 px tiles in a row, each of one shade.
+	picture := func(path string, width, height int, shades ...uint8) {
+		img := image.NewRGBA(image.Rect(0, 0, width, height))
 		for i := range img.Pix {
-			img.Pix[i] = shade
+			img.Pix[i] = shades[min(i%img.Stride/64, len(shades)-1)]
 		}
 		var out bytes.Buffer
 		if err := jpeg.Encode(&out, img, nil); err != nil {
 			t.Fatal(err)
 		}
-		path = filepath.Join(dir, path)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, out.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		write(path, out.Bytes())
 	}
-	picture("loop/frame_0001.jpg", 32, 0)
-	picture("loop/frame_0002.jpg", 32, 0)
-	for _, clip := range []string{"wave", "talk"} {
-		picture("clips/"+clip+"/frame_0000.jpg", 16, 100)
-		picture("clips/"+clip+"/frame_0001.jpg", 16, 255)
+	picture("loop/frame_0001.jpg", 32, 32, 0)
+	picture("loop/frame_0002.jpg", 32, 32, 0)
+	for clip, cell := range map[string]byte{"wave": 0, "talk": 3} {
+		picture("clips/"+clip+"/sheet_0000.jpg", 512, 16, 100, 255)
+		// Both frames show one tile, each a new one, in the same cell.
+		var list bytes.Buffer
+		packer := gzip.NewWriter(&list)
+		_, _ = packer.Write([]byte{1, cell, 0, 1, cell, 0})
+		_ = packer.Close()
+		write("clips/"+clip+"/tiles.gz", list.Bytes())
 	}
-	manifest := `{"version": 1, "width": 32, "height": 32, "loop_frames": 2, "clips": [
-		{"id": "wave", "frames": 2, "starts": [{"frame": 0, "dir": "wave", "rect": {"x": 0, "y": 0, "width": 16, "height": 16}}]},
-		{"id": "talk", "frames": 2, "track": true, "starts": [{"frame": 0, "dir": "talk", "rect": {"x": 16, "y": 16, "width": 16, "height": 16}}]}]}`
-	if err := os.WriteFile(filepath.Join(dir, "clips", "clips.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	write("clips/clips.json", []byte(`{"version": 2, "width": 32, "height": 32, "loop_frames": 2, "clips": [
+		{"id": "wave", "frames": 2, "starts": [0], "dir": "wave", "tiles": 2},
+		{"id": "talk", "frames": 2, "track": true, "starts": [0], "dir": "talk", "tiles": 2}]}`))
 	definition := &nativerender.Theme{
 		SchemaVersion: 2, Layout: "freeform_v2", Width: 32, Height: 32, Canvas: &nativerender.Canvas{Width: 32, Height: 32},
 		BackgroundSequence: &nativerender.BackgroundSequence{Path: "loop", Pattern: "frame_%04d.jpg", Frames: 2, FPS: 24, Opacity: 1},

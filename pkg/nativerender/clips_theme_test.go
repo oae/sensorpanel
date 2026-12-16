@@ -89,7 +89,7 @@ func TestFrameCacheThemeClips(t *testing.T) {
 		}
 	}
 	for id, clip := range r.clips.clips {
-		start := clip.Starts[len(clip.Starts)-1].Frame
+		start := clip.Starts[len(clip.Starts)-1]
 		now = r.LoopFrameTime(now, start)
 		for i := 0; i < clip.Frames; i++ {
 			show(&ClipFrame{Clip: id, Start: start, Frame: i})

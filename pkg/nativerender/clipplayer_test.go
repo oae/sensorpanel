@@ -26,10 +26,10 @@ func newPlayerSim(t *testing.T, triggers *Clips, seed int64) *playerSim {
 	}
 	r := New(theme, clipWidth, clipHeight)
 	r.backgroundPaths = make([]string, clipLoop)
-	r.clips = &clipSet{clips: map[string]*ManifestClip{}}
+	r.clips = &clipSet{clips: map[string]*loadedClip{}}
 	manifest := testManifest()
 	for i := range manifest.Clips {
-		r.clips.clips[manifest.Clips[i].ID] = &manifest.Clips[i]
+		r.clips.clips[manifest.Clips[i].ID] = &loadedClip{ManifestClip: &manifest.Clips[i]}
 	}
 	return &playerSim{t: t, p: r.NewClipPlayer(rand.New(rand.NewSource(seed))), base: clipEpoch, active: true,
 		values: map[string]interface{}{"react_seq": 1.0, "react": "wave"}}

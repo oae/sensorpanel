@@ -171,12 +171,12 @@ func (c *Clips) bindings() []Binding {
 	return result
 }
 
-const clipManifestVersion = 1
+const clipManifestVersion = 2
 
 // ClipManifest lists the clips of one background loop. Frame i (from 0) of a
 // clip that starts at loop frame S is drawn over loop frame (S+i) mod
-// LoopFrames. It is the file frame_<i, four digits>.jpg in the start's
-// directory, a picture of the start's Rect of the canvas.
+// LoopFrames. Only the 16x16 tiles that differ from that loop frame are stored;
+// see clippictures.go for the files.
 type ClipManifest struct {
 	Version    int            `json:"version"`
 	Width      int            `json:"width"`
@@ -191,16 +191,10 @@ type ManifestClip struct {
 	Frames int    `json:"frames"`
 	// Track marks a full-loop alternative that can be entered and left at any
 	// frame. It has one start and as many frames as the loop.
-	Track  bool        `json:"track"`
-	Starts []ClipStart `json:"starts"`
-}
-
-// ClipStart is the pictures of a clip for one of the loop frames it can start
-// at.
-type ClipStart struct {
-	Frame int    `json:"frame"`
-	Dir   string `json:"dir"` // relative to the manifest
-	Rect  Rect   `json:"rect"`
+	Track  bool   `json:"track"`
+	Starts []int  `json:"starts"` // the loop frames it can start at
+	Dir    string `json:"dir"`    // of its tiles, relative to the manifest
+	Tiles  int    `json:"tiles"`  // number of distinct tiles
 }
 
 // Validate checks a manifest on its own.
@@ -211,7 +205,6 @@ func (m *ClipManifest) Validate() error {
 	if m.Width <= 0 || m.Height <= 0 || m.LoopFrames <= 1 {
 		return errors.New("width, height and loop_frames are required")
 	}
-	canvas := image.Rect(0, 0, m.Width, m.Height)
 	ids := map[string]bool{}
 	for _, clip := range m.Clips {
 		if !variantIDPattern.MatchString(clip.ID) {
@@ -230,67 +223,22 @@ func (m *ClipManifest) Validate() error {
 		if clip.Track && (len(clip.Starts) != 1 || clip.Frames != m.LoopFrames) {
 			return fmt.Errorf("track %q needs one start and %d frames", clip.ID, m.LoopFrames)
 		}
+		if clip.Dir == "" || unsafeRelPath(clip.Dir) {
+			return fmt.Errorf("clip %q has an unsafe directory", clip.ID)
+		}
+		if clip.Tiles <= 0 || clip.Tiles > maxClipTiles {
+			return fmt.Errorf("clip %q has %d tiles", clip.ID, clip.Tiles)
+		}
 		starts := map[int]bool{}
 		for _, start := range clip.Starts {
-			if start.Frame < 0 || start.Frame >= m.LoopFrames || starts[start.Frame] {
-				return fmt.Errorf("clip %q has an invalid or repeated start %d", clip.ID, start.Frame)
+			if start < 0 || start >= m.LoopFrames || starts[start] {
+				return fmt.Errorf("clip %q has an invalid or repeated start %d", clip.ID, start)
 			}
-			starts[start.Frame] = true
-			if start.Dir == "" || unsafeRelPath(start.Dir) {
-				return fmt.Errorf("clip %q has an unsafe directory", clip.ID)
-			}
-			rect := start.Rect
-			if rect.Width <= 0 || rect.Height <= 0 || rect.Width > m.Width || rect.Height > m.Height ||
-				!image.Rect(rect.X, rect.Y, rect.X+rect.Width, rect.Y+rect.Height).In(canvas) {
-				return fmt.Errorf("clip %q start %d: rect is outside the canvas", clip.ID, start.Frame)
-			}
+			starts[start] = true
 		}
 	}
 	return nil
 }
-
-// clipSet is the loaded manifest.
-type clipSet struct {
-	decoder jpegcodec.SizedDecoder // the loop's own, so that equal data gives equal pixels
-	dir     string                 // of the manifest
-	clips   map[string]*ManifestClip
-	encoded map[ClipFrame][]byte // pictures in the output orientation
-	bytes   int
-	changes map[ClipFrame]*clipChanges
-	picture ClipPicture // the last one decoded
-	pixels  []byte      // its buffer
-}
-
-// maxClipBytes bounds the compressed pictures kept in memory. A running track
-// is read from there instead of from disk, at 24 pictures a second.
-const maxClipBytes = 16 << 20
-
-// ClipFrame names one picture of a clip.
-type ClipFrame struct {
-	Clip  string
-	Start int // the loop frame the clip started at
-	Frame int // counted from 0
-}
-
-// ClipPicture is a decoded clip frame, in the output orientation.
-type ClipPicture struct {
-	frame ClipFrame
-	rect  image.Rectangle // its place on the output
-	img   image.RGBA      // starts at 0,0
-	// Shared by all decodings of this clip frame.
-	changes *clipChanges
-}
-
-// clipChanges remembers which MCUs of a clip frame differ from its loop frame.
-// Much of a crop does not, and the frame cache need not produce that part. The
-// cache finds out by comparing pixels the first time the clip frame is shown.
-type clipChanges struct {
-	known bool
-	mcus  []bool
-}
-
-// Rect is the part of the output the picture replaces.
-func (p *ClipPicture) Rect() image.Rectangle { return p.rect }
 
 // LoadClips loads the theme's clip manifest. Call it after ConfigureWire and
 // LoadBackgroundSequence. A theme without clips, or whose clips have not been
@@ -341,24 +289,18 @@ func (r *Renderer) LoadClips(baseDir string) error {
 			return errors.New("no decoder for clips")
 		}
 	}
-	set := &clipSet{decoder: decoder, dir: filepath.Dir(path), clips: map[string]*ManifestClip{}, encoded: map[ClipFrame][]byte{}, changes: map[ClipFrame]*clipChanges{}}
+	set := &clipSet{decoder: decoder, dir: filepath.Dir(path), clips: map[string]*loadedClip{}, sheets: map[sheetKey]*clipSheet{}, limit: maxClipSheets}
+	cells := clipCols(r.width) * clipCols(r.height)
 	for i := range manifest.Clips {
 		clip := &manifest.Clips[i]
-		for _, start := range clip.Starts {
-			for frame := 0; frame < clip.Frames; frame++ {
-				if _, err := os.Stat(set.path(start, frame)); err != nil {
-					return fmt.Errorf("clip %q: %w", clip.ID, err)
-				}
-			}
+		tiles, err := loadClipTiles(filepath.Join(set.dir, clip.Dir), clip, cells)
+		if err != nil {
+			return fmt.Errorf("clip %q: %w", clip.ID, err)
 		}
-		set.clips[clip.ID] = clip
+		set.clips[clip.ID] = &loadedClip{ManifestClip: clip, tiles: tiles}
 	}
 	r.clips = set
 	return nil
-}
-
-func (s *clipSet) path(start ClipStart, frame int) string {
-	return filepath.Join(s.dir, start.Dir, fmt.Sprintf("frame_%04d.jpg", frame))
 }
 
 // ClipStarts returns the loop frames a clip can start at and its length, and
@@ -368,108 +310,7 @@ func (r *Renderer) ClipStarts(id string) (starts []int, frames int, ok bool) {
 		return nil, 0, false
 	}
 	clip := r.clips.clips[id]
-	for _, start := range clip.Starts {
-		starts = append(starts, start.Frame)
-	}
-	return starts, clip.Frames, true
-}
-
-// ClipPicture decodes one clip frame for DrawClip and FrameCache.EncodeClip.
-// The picture is valid until the next call.
-func (r *Renderer) ClipPicture(frame ClipFrame) (*ClipPicture, error) {
-	set := r.clips
-	if set == nil || set.clips[frame.Clip] == nil {
-		return nil, fmt.Errorf("no clip %q", frame.Clip)
-	}
-	if set.picture.rect != (image.Rectangle{}) && set.picture.frame == frame {
-		return &set.picture, nil
-	}
-	clip := set.clips[frame.Clip]
-	var start *ClipStart
-	for i := range clip.Starts {
-		if clip.Starts[i].Frame == frame.Start {
-			start = &clip.Starts[i]
-		}
-	}
-	if start == nil {
-		return nil, fmt.Errorf("clip %q does not start at loop frame %d", frame.Clip, frame.Start)
-	}
-	if frame.Frame < 0 || frame.Frame >= clip.Frames {
-		return nil, fmt.Errorf("clip %q has frames 0-%d, not %d", frame.Clip, clip.Frames-1, frame.Frame)
-	}
-	data := set.encoded[frame]
-	if data == nil {
-		var err error
-		if data, err = os.ReadFile(set.path(*start, frame.Frame)); err != nil {
-			return nil, err
-		}
-		if r.wireOutput {
-			// Turned exactly like the loop's frames, so that the parts of the
-			// picture that do not move decode to the loop's own pixels.
-			if data, err = jpegcodec.RotateJPEG(data, r.wireAngle); err != nil {
-				return nil, fmt.Errorf("rotate clip %q: %w", frame.Clip, err)
-			}
-		}
-		if set.bytes+len(data) > maxClipBytes {
-			clear(set.encoded)
-			set.bytes = 0
-		}
-		set.encoded[frame] = data
-		set.bytes += len(data)
-	}
-	rect := image.Rect(start.Rect.X, start.Rect.Y, start.Rect.X+start.Rect.Width, start.Rect.Y+start.Rect.Height)
-	if r.wireOutput {
-		rect = rotateRect(rect, r.width, r.height, r.wireAngle)
-	}
-	picture := &set.picture
-	picture.rect = image.Rectangle{} // not valid unless decoding succeeds
-	size := rect.Dx() * rect.Dy() * 4
-	if cap(set.pixels) < size {
-		set.pixels = make([]byte, size)
-	}
-	picture.img = image.RGBA{Pix: set.pixels[:size], Stride: rect.Dx() * 4, Rect: image.Rect(0, 0, rect.Dx(), rect.Dy())}
-	if err := set.decoder.DecodeSized(data, &picture.img); err != nil {
-		return nil, fmt.Errorf("decode clip %q start %d frame %d: %w", frame.Clip, frame.Start, frame.Frame, err)
-	}
-	if opacity := clamp(r.backgroundOpacity, 0, 1); opacity < 1 {
-		factor := uint16(opacity * 256) // as drawBackgroundSequence dims the loop
-		for i := 0; i < size; i += 4 {
-			for c := i; c < i+3; c++ {
-				picture.img.Pix[c] = uint8(uint16(picture.img.Pix[c]) * factor >> 8)
-			}
-		}
-	}
-	if set.changes[frame] == nil {
-		set.changes[frame] = &clipChanges{}
-	}
-	picture.frame, picture.rect, picture.changes = frame, rect, set.changes[frame]
-	return picture, nil
-}
-
-// DrawClip lays a clip picture over a background drawn by
-// RenderBackgroundInto, before the overlay is composited.
-func (r *Renderer) DrawClip(img *image.RGBA, picture *ClipPicture) {
-	if picture == nil || !picture.rect.In(img.Rect) {
-		return
-	}
-	width := picture.rect.Dx() * 4
-	for y := 0; y < picture.rect.Dy(); y++ {
-		copy(img.Pix[img.PixOffset(picture.rect.Min.X, picture.rect.Min.Y+y):][:width], picture.img.Pix[y*picture.img.Stride:])
-	}
-}
-
-// rotateRect is where a rectangle of a width x height image ends up when the
-// image is turned clockwise, as rotateRGBAInto turns it.
-func rotateRect(rect image.Rectangle, width, height, degrees int) image.Rectangle {
-	switch degrees {
-	case 90:
-		return image.Rect(height-rect.Max.Y, rect.Min.X, height-rect.Min.Y, rect.Max.X)
-	case 180:
-		return image.Rect(width-rect.Max.X, height-rect.Max.Y, width-rect.Min.X, height-rect.Min.Y)
-	case 270:
-		return image.Rect(rect.Min.Y, width-rect.Max.X, rect.Max.Y, width-rect.Min.X)
-	}
-	return rect
+	return append(starts, clip.Starts...), clip.Frames, true
 }
 
 // loopPosition counts loop frames since the epoch; the loop frame shown at now
