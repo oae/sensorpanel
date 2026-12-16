@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.4.0](https://github.com/oae/sensorpanel/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* **cmd:** show clips on the panel and in native snapshots ([f985cc0](https://github.com/oae/sensorpanel/commit/f985cc0a5736391cf3ed2775eec7508b4e914803))
+* **nativerender:** play gesture clips over the background loop ([f202669](https://github.com/oae/sensorpanel/commit/f202669398834b6420d7ff2c09da1e83c2fee746))
+* **nativerender:** store clips as the tiles that differ from the loop ([d64319f](https://github.com/oae/sensorpanel/commit/d64319f58184d2008e3badbd0abd9ad9d1115c66))
+* **night-flight:** add gesture and talking clips for both characters ([fe6f15b](https://github.com/oae/sensorpanel/commit/fe6f15bb75939f6a3db497d0279fc9ae03198f12))
+* **night-flight:** add the Wanderer character as a variant ([3fdb863](https://github.com/oae/sensorpanel/commit/3fdb863b3e256ce9ba167912eb6e3d4468ed9ba9))
+* **night-flight:** define when gestures, reactions and talking play ([bbe9131](https://github.com/oae/sensorpanel/commit/bbe9131f09ed8fc72455a140ed83b97678927eb0))
+* **theme:** let a native theme offer art variants the user can choose ([242122c](https://github.com/oae/sensorpanel/commit/242122c82dff93fa8707e9ecc83e5c158aaf5a6f))
+
+
+### Bug Fixes
+
+* **theme:** reject rooted variant and clip paths on Windows too ([7bcf849](https://github.com/oae/sensorpanel/commit/7bcf8497d42237fe8e192b2d634eb1428df21183))
+
 ## [1.3.0](https://github.com/oae/sensorpanel/compare/v1.2.0...v1.3.0) (2026-12-15)
 
 
