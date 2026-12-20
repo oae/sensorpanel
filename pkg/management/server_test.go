@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/oae/sensorpanel/pkg/config"
 	"github.com/oae/sensorpanel/pkg/external"
@@ -338,6 +339,8 @@ func externalCall(handler http.Handler, method, target, body, token string) *htt
 
 func TestExternalEndpointPushShowAndClear(t *testing.T) {
 	store := external.New()
+	// The event below has a date; a day later the store would drop it.
+	store.SetClock(func() time.Time { return time.Date(2026, 12, 15, 20, 30, 0, 0, time.FixedZone("", 3*3600)) })
 	handler, token := externalTestServer(t, store)
 	body := `{"source":"feeder","ttl_seconds":120,
 	  "values":{"office_temp":24.1,"agents_text":"1 agent waiting for input","agents_waiting":1},
