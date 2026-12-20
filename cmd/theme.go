@@ -355,6 +355,24 @@ To check a theme without a running dashboard, feed it data:
 		if err != nil {
 			return err
 		}
+		if options.Idle && render.HasSleep() {
+			// The sleep scene is the active dashboard over the sleep loop.
+			if options.Clip != "" || options.Talking {
+				return errors.New("clips are part of the active dashboard, not of the idle screen")
+			}
+			sleep, err := render.NewSleepRenderer()
+			if err != nil {
+				return err
+			}
+			defer sleep.Close()
+			if err := sleep.LoadBackgroundSequence(t.Path); err != nil {
+				return fmt.Errorf("load sleep background: %w", err)
+			}
+			if err := sleep.LoadAssets(t.Path); err != nil {
+				return fmt.Errorf("load sleep assets: %w", err)
+			}
+			render, options.Idle = sleep, false
+		}
 		img, err := renderNativeSnapshot(render, data, options)
 		if err != nil {
 			return err

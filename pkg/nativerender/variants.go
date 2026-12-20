@@ -24,6 +24,8 @@ type Variant struct {
 	Label string `json:"label,omitempty"`
 	// BackgroundSequencePath replaces background_sequence.path.
 	BackgroundSequencePath string `json:"background_sequence_path,omitempty"`
+	// SleepSequencePath replaces sleep.background_sequence.path.
+	SleepSequencePath string `json:"sleep_sequence_path,omitempty"`
 	// ClipsManifest replaces clips.manifest. Clips are stored as differences from
 	// one background loop, so a variant with its own loop and no manifest has no clips.
 	ClipsManifest string `json:"clips_manifest,omitempty"`
@@ -62,6 +64,14 @@ func (t *Theme) validateVariants() error {
 			}
 			if unsafeRelPath(option.BackgroundSequencePath) {
 				return fmt.Errorf("variant %q has an unsafe background sequence path", id)
+			}
+		}
+		if option.SleepSequencePath != "" {
+			if !t.HasSleep() {
+				return fmt.Errorf("variant %q overrides the sleep sequence, but the theme has no sleep scene", id)
+			}
+			if unsafeRelPath(option.SleepSequencePath) {
+				return fmt.Errorf("variant %q has an unsafe sleep sequence path", id)
 			}
 		}
 		if option.ClipsManifest != "" {
@@ -139,6 +149,13 @@ func (t *Theme) ApplyVariant(id string) (string, error) {
 		seq := *t.BackgroundSequence
 		seq.Path = option.BackgroundSequencePath
 		t.BackgroundSequence = &seq
+	}
+	if option.SleepSequencePath != "" {
+		sleep := *t.Sleep
+		seq := *sleep.BackgroundSequence
+		seq.Path = option.SleepSequencePath
+		sleep.BackgroundSequence = &seq
+		t.Sleep = &sleep
 	}
 	if t.Clips != nil {
 		if option.ClipsManifest != "" {

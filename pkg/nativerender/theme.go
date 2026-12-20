@@ -43,6 +43,9 @@ type Theme struct {
 	// Idle replaces the monochrome low-power dashboard with a full-colour
 	// layout while the panel is idle.
 	Idle *IdleLayout `json:"idle,omitempty"`
+	// Sleep, when set, replaces Idle: the normal widgets, tinted, over a
+	// sleep background loop. See SleepScene.
+	Sleep *SleepScene `json:"sleep,omitempty"`
 	// Clips plays gestures over the background loop.
 	Clips *Clips `json:"clips,omitempty"`
 	// Variants offers alternative art the user can choose between; see
@@ -296,6 +299,7 @@ func Load(path string) (*Theme, error) {
 			t.BackgroundSequence.Cache = "lru"
 		}
 	}
+	t.Sleep.normalize()
 	if t.Performance == nil {
 		t.Performance = &Performance{}
 	}
@@ -363,6 +367,9 @@ func (t *Theme) Validate() error {
 	}
 	if err := t.validateVariants(); err != nil {
 		return fmt.Errorf("variants: %w", err)
+	}
+	if err := t.validateSleep(); err != nil {
+		return err
 	}
 	if err := t.validateClips(); err != nil {
 		return fmt.Errorf("clips: %w", err)

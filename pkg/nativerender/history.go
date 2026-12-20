@@ -97,6 +97,10 @@ func collectHistorySeries(theme *Theme) []historySeries {
 // be called at sensor cadence, not animation cadence; the cost does not depend
 // on how much history is kept.
 func (r *Renderer) RecordSnapshot(data map[string]interface{}, now time.Time) {
+	if r.historyOwner != nil {
+		r.historyOwner.RecordSnapshot(data, now)
+		return
+	}
 	for _, series := range r.historySeries {
 		value, ok := resolveNumericBinding(data, series.binding)
 		if !ok || math.IsNaN(value) || math.IsInf(value, 0) {

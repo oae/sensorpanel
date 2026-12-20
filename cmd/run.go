@@ -579,11 +579,14 @@ func runWithChromeTheme(dev *panel.Device, collector *sensors.Collector, t *them
 }
 
 type nativeRuntime struct {
-	definition    *nativerender.Theme
-	renderer      *nativerender.Renderer
-	activeFPS     float64
-	idleFPS       float64
-	idleTimeout   time.Duration
+	definition  *nativerender.Theme
+	renderer    *nativerender.Renderer
+	activeFPS   float64
+	idleFPS     float64
+	idleTimeout time.Duration
+	// sleep draws idle mode when the theme has a sleep scene, at sleepFPS.
+	sleep         *nativerender.Renderer
+	sleepFPS      float64
 	jpegQuality   int
 	effectiveJPEG string
 	historyPath   string
@@ -707,7 +710,10 @@ func loadNativeRuntime(dev *panel.Device, t *theme.Theme) (*nativeRuntime, error
 		_ = render.Close()
 		return nil, err
 	}
+	sleep, sleepFPS := loadSleepRenderer(dev, render, t.Path)
 	return &nativeRuntime{
+		sleep:         sleep,
+		sleepFPS:      sleepFPS,
 		definition:    nativeTheme,
 		renderer:      render,
 		activeFPS:     activeFPS,
@@ -723,6 +729,39 @@ func (r *nativeRuntime) Close() {
 	if r != nil && r.renderer != nil {
 		_ = r.renderer.Close()
 	}
+	if r != nil && r.sleep != nil {
+		_ = r.sleep.Close()
+	}
+}
+
+// loadSleepRenderer prepares the theme's sleep scene, or returns nil (the
+// idle layout or the low-power frame is used then) when it has none or it
+// cannot be loaded.
+func loadSleepRenderer(dev *panel.Device, render *nativerender.Renderer, dir string) (*nativerender.Renderer, float64) {
+	if !render.HasSleep() {
+		return nil, 0
+	}
+	sleep, err := render.NewSleepRenderer()
+	if err == nil && dev.Profile.ProtocolType() == device.ProtocolLYBulk {
+		err = sleep.ConfigureWire(dev.Profile.Width(), dev.Profile.Height(), 180-dev.Orientation)
+	}
+	if err == nil {
+		err = sleep.LoadBackgroundSequence(dir)
+	}
+	if err == nil {
+		err = sleep.LoadAssets(dir)
+	}
+	if err == nil && sleep.BackgroundFrameCount() == 0 {
+		err = fmt.Errorf("its background sequence has no frames")
+	}
+	if err != nil {
+		fmt.Printf("Warning: not using the sleep scene: %v\n", err)
+		if sleep != nil {
+			_ = sleep.Close()
+		}
+		return nil, 0
+	}
+	return sleep, sleep.PreferredFPS()
 }
 
 type nativeReloadRequest struct {
@@ -759,6 +798,9 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 		fmt.Printf("Native background sequence: %d frames at %.1f FPS (active %.1f, idle %.1f after %s, decode %s, JPEG %s/%d)\n",
 			frames, render.PreferredFPS(), activeFPS, idleFPS, idleTimeout,
 			render.BackgroundDecoder(), runtimeState.effectiveJPEG, runtimeState.jpegQuality)
+	}
+	if runtimeState.sleep != nil {
+		fmt.Printf("Sleep scene: %d frames at %.1f FPS while idle\n", runtimeState.sleep.BackgroundFrameCount(), runtimeState.sleepFPS)
 	}
 	fmt.Printf("Dashboard running (adaptive %.1f/%.1f FPS, %.2fs sensor interval). Press Ctrl+C to stop.\n", activeFPS, idleFPS, themeSensorInterval.Seconds())
 
@@ -980,8 +1022,12 @@ func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *co
 		currentMode := "active"
 		if !idleSince.IsZero() && now.Sub(idleSince) >= idleTimeout {
 			fps = idleFPS
+			if runtimeState.sleep != nil {
+				fps = runtimeState.sleepFPS
+			}
 			currentMode = "idle"
 		}
+		state.sleep = runtimeState.sleep
 		if currentMode != mode {
 			mode = currentMode
 			state.forceDisplay = true
@@ -1091,6 +1137,15 @@ type themeFrameState struct {
 	verifyFrames      bool
 	verified          uint64
 	mismatched        uint64
+
+	// sleep, when set, draws idle mode: the theme's sleep scene. sleepScene
+	// keeps its overlay and frame cache (its owner is the renderer they are
+	// for); sleepSignature is its view signature.
+	sleep          *nativerender.Renderer
+	sleepScene     *themeFrameState
+	sleepSignature string
+	sleepMinute    int
+	owner          *nativerender.Renderer
 
 	// clips picks the gesture laid over the background loop; nil for none.
 	clips       *nativerender.ClipPlayer
@@ -1203,6 +1258,25 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 	}
 	signature := state.viewSignature
 	clip := state.nextClip(render, now, !idleMode)
+	if idleMode && state.sleep != nil {
+		// The sleep scene: the same widgets, tinted, over the sleep loop.
+		if state.sleepScene == nil || state.sleepScene.owner != state.sleep {
+			state.sleepScene = &themeFrameState{owner: state.sleep}
+		}
+		if collected || providersChanged || state.sleepSignature == "" || state.sleepMinute != minuteKey {
+			state.sleepSignature = state.sleep.ViewSignature(state.data, now)
+			state.sleepMinute = minuteKey
+		}
+		err := state.sleepScene.presentLoop(dev, state.sleep, state.data, state.sleepSignature, now, nil, &timing)
+		timing.Total = time.Since(totalStarted)
+		state.lastTiming = timing
+		if err != nil {
+			return false, err
+		}
+		state.forceDisplay = false
+		*frameCount++
+		return true, nil
+	}
 	if idleMode {
 		changed := false
 		if state.lowPower == nil {
@@ -1244,53 +1318,57 @@ func renderNativeThemeFrame(dev *panel.Device, collector *sensors.Collector, ren
 		return true, nil
 	}
 
+	err := state.presentLoop(dev, render, state.data, signature, now, clip, &timing)
+	timing.Total = time.Since(totalStarted)
+	state.lastTiming = timing
+	if err != nil {
+		return false, err
+	}
+	state.forceDisplay = false
+	*frameCount++
+	return true, nil
+}
+
+// presentLoop sends one frame of render's background loop with the overlay of
+// data (redrawn when signature changed) and clip over it, through the frame
+// cache when it can. state keeps the overlay and caches of this renderer.
+func (state *themeFrameState) presentLoop(dev *panel.Device, render *nativerender.Renderer, data map[string]interface{}, signature string, now time.Time, clip *nativerender.ClipPicture, timing *nativeFrameTiming) error {
 	if state.overlay == nil {
 		state.overlay = image.NewRGBA(image.Rect(0, 0, render.OutputWidth(), render.OutputHeight()))
 	}
 	if state.overlaySignature != signature {
-		started = time.Now()
-		render.RenderOutputOverlayInto(state.overlay, state.data, now)
+		started := time.Now()
+		render.RenderOutputOverlayInto(state.overlay, data, now)
 		timing.Overlay = time.Since(started)
 		state.overlaySignature = signature
 		state.frameCacheOverlay = false
 	}
 
-	if payload := state.cachedFrame(dev, render, now, clip, &timing); payload != nil {
+	if payload := state.cachedFrame(dev, render, now, clip, timing); payload != nil {
 		display, err := dev.DisplayWireJPEGTimed(payload)
 		timing.Display = display
-		timing.Total = time.Since(totalStarted)
-		state.lastTiming = timing
 		if err != nil {
-			return false, fmt.Errorf("display failed: %w", err)
+			return fmt.Errorf("display failed: %w", err)
 		}
-		state.forceDisplay = false
-		*frameCount++
-		return true, nil
+		return nil
 	}
 
 	if state.canvas == nil {
 		state.canvas = image.NewRGBA(image.Rect(0, 0, render.OutputWidth(), render.OutputHeight()))
 	}
-	started = time.Now()
+	started := time.Now()
 	render.RenderBackgroundInto(state.canvas, now)
 	render.DrawClip(state.canvas, clip)
 	timing.Background = time.Since(started)
-	if state.overlay != nil {
-		started = time.Now()
-		render.Composite(state.canvas, state.overlay)
-		timing.Composite = time.Since(started)
-	}
+	started = time.Now()
+	render.Composite(state.canvas, state.overlay)
+	timing.Composite = time.Since(started)
 	display, err := displayNativeImage(dev, render, state.canvas)
 	timing.Display = display
-	timing.Total = time.Since(totalStarted)
-	state.lastTiming = timing
 	if err != nil {
-		return false, fmt.Errorf("display failed: %w", err)
+		return fmt.Errorf("display failed: %w", err)
 	}
-
-	state.forceDisplay = false
-	*frameCount++
-	return true, nil
+	return nil
 }
 
 // nextClip returns the clip picture that belongs on the frame for now, or nil

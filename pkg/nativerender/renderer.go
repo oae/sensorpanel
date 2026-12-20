@@ -78,6 +78,11 @@ type Renderer struct {
 	history        map[string][]historyPoint
 	historySeries  []historySeries
 	historyChanged bool
+	// historyOwner, when set, is the renderer whose history this one draws
+	// (it shares its map) and records into.
+	historyOwner *Renderer
+	// tint, when set, maps every overlay colour (a sleep scene).
+	tint           *tintTable
 	scaleGroups    map[string][]Widget // chart widgets by style.scale_group
 	chart          chartScratch
 	coverColumns   []int32 // scratch of drawImageCover
@@ -420,6 +425,9 @@ func (r *Renderer) RenderOverlayInto(img *image.RGBA, data map[string]interface{
 		r.drawTrofeoVertical(img, data, now)
 	case "freeform_v2":
 		r.drawV2(img, data, now) // starts from its own cached base
+		if r.tint != nil {
+			r.tint.apply(img)
+		}
 	default:
 		clear(img.Pix)
 		r.textAt(img, 24, 24, 3, "Unsupported native layout", r.text)

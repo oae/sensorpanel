@@ -156,6 +156,8 @@ requires read access to `/dev/input` (normally membership in the `input`
 group); without it, SensorPanel safely remains active.
 
 `idle_fps` is both the idle scheduler cadence and the panel keepalive cadence.
+A theme with a `sleep` scene (see below) plays its sleep loop at that loop's
+own fps instead.
 In idle mode the native renderer omits video and redraws the monochrome frame
 only when formatted on-screen values change. It resends the cached pixels at
 the configured cadence (1 FPS in the Trofeo theme) so the panel firmware does
@@ -206,6 +208,32 @@ warning until frames are added.
   panel is idle (after `idle_timeout_seconds`) this block is drawn in full
   colour instead of the monochrome low-power frame. Idle widgets use the same
   schema as normal ones.
+- `sleep`: the idle screen as the active dashboard asleep. While idle, the
+  theme's own widgets are drawn over another background loop, with every
+  widget colour mapped through a tint, so nothing moves when the panel falls
+  asleep and the art can still breathe. It replaces `idle` (which stays the
+  fallback if the sleep frames cannot be loaded):
+
+  ```json
+  "sleep": {"background_sequence": {"path": "assets/sleep", "frames": 36, "fps": 6},
+            "hide": ["next-episode-show", "next-episode"],
+            "tint": {"dark": "#06070e", "light": "#bec4d6", "gamma": 1.1}}
+  ```
+
+  - `background_sequence` is like the theme's (defaults: `frame_%04d.jpg`, 6
+    fps, opacity 1, memory cache). Its frames are shown as they are: tint them
+    when you render them. The panel plays the loop at its `fps` while idle,
+    instead of `idle_fps`, through the same frame cache as the active loop;
+    only the pixels the widgets change are encoded.
+  - `hide` lists widget ids not drawn while asleep, for places the sleep art
+    uses.
+  - `tint` maps each widget colour by its luma (the ITU-R 601 weights, as
+    Pillow's `L` mode) to `dark + (light - dark) * luma^gamma`, giving a
+    monochrome picture. Use the same mapping on the frames. Without `tint`
+    the widgets keep their colours.
+  - Clips do not play while asleep. Charts keep their history.
+  - `sensorpanel theme snapshot-native --idle` draws it; `--time` picks the
+    loop frame.
 - `blend_mode`: `"legacy"` (default) or `"accurate"`. Legacy keeps the
   original compositing of translucent colours, which looks brighter on the
   transparent overlay; `accurate` blends them correctly. Use `accurate` for new
@@ -236,6 +264,8 @@ character. `variants` is optional and sits at the top level:
   asset id (`assets`). Everything else, including widgets, fonts and the
   sequence's frame count, FPS and pattern, stays the theme's. Keep the default
   option's overrides empty so the base paths are its art.
+- An option may replace `sleep.background_sequence.path`
+  (`sleep_sequence_path`, the theme needs a `sleep`).
 - An option may replace `clips.manifest` (`clips_manifest`, see
   [Clips](#clips)). Clips are stored as differences from one background loop, so an option with its
   own loop and no `clips_manifest` plays no clips.
