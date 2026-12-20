@@ -264,6 +264,15 @@ func (r *Renderer) v2PaintBounds(widget Widget) image.Rectangle {
 	return rect.Inset(-(max(widget.Style.BorderWidth, widget.Style.LineWidth) + 1))
 }
 
+// chartFillAlpha is the alpha of an area chart's fill: fill_opacity, or 45
+// (about 0.18) when it is unset.
+func chartFillAlpha(style WidgetStyle) uint8 {
+	if style.FillOpacity <= 0 {
+		return 45
+	}
+	return uint8(math.Round(style.FillOpacity * 255))
+}
+
 // maxChartLineWidth bounds style.line_width.
 const maxChartLineWidth = 16
 
@@ -694,7 +703,7 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 		}
 		columns := r.plotColumns(widget, points, rect.Dx(), now)
 		lineColor := palette[seriesIndex%len(palette)]
-		fillColor := withAlpha(lineColor, 45)
+		fillColor := withAlpha(lineColor, chartFillAlpha(widget.Style))
 		lastX, lastY := -1, 0
 		for column, value := range columns {
 			if math.IsNaN(value) {

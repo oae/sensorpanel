@@ -145,6 +145,9 @@ type WidgetStyle struct {
 	// (default BorderWidth, at least 1). Unlike BorderWidth it draws no frame
 	// around the chart.
 	LineWidth int `json:"line_width,omitempty"`
+	// Area charts: FillOpacity is how opaque the area under the line is,
+	// 0-1 (default about 0.18).
+	FillOpacity float64 `json:"fill_opacity,omitempty"`
 
 	// Text: a drop shadow offset by ShadowDX/ShadowDY and an outline of
 	// StrokeWidth pixels.
@@ -532,6 +535,9 @@ func validateStyle(widget Widget) error {
 	}
 	if style.LineWidth < 0 || style.LineWidth > maxChartLineWidth {
 		return fmt.Errorf("widget %q line_width must be 0-%d", widget.ID, maxChartLineWidth)
+	}
+	if style.FillOpacity < 0 || style.FillOpacity > 1 || math.IsNaN(style.FillOpacity) {
+		return fmt.Errorf("widget %q fill_opacity must be 0-1", widget.ID)
 	}
 	if style.RingWidth < 0 || style.RingWidth > maxRingWidth {
 		return fmt.Errorf("widget %q ring_width must be 0-%d", widget.ID, maxRingWidth)

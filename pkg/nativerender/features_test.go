@@ -1580,3 +1580,33 @@ func TestSmoothedChartScalesToTheSmoothedLine(t *testing.T) {
 		t.Error("negative smooth_seconds was accepted")
 	}
 }
+
+// fill_opacity sets the alpha of an area chart's fill; unset it stays 45.
+func TestAreaFillOpacity(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	fillAlpha := func(opacity float64) uint8 {
+		theme := chartTheme(100, true)
+		theme.Widgets[0].Type = "area"
+		theme.Widgets[0].Style = WidgetStyle{Color: "#00ff00", TimeAxis: true, FillOpacity: opacity}
+		if err := theme.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		r := New(theme, 120, 100)
+		for i := 0; i <= 100; i++ {
+			r.RecordSnapshot(cpuLoad(50), now.Add(-time.Duration(100-i)*time.Second))
+		}
+		overlay := r.RenderOverlay(cpuLoad(50), now)
+		return overlay.RGBAAt(60, 52).A
+	}
+	if got := fillAlpha(0); got != 45 {
+		t.Errorf("default fill alpha %d, want 45", got)
+	}
+	if got := fillAlpha(0.4); got != 102 {
+		t.Errorf("fill_opacity 0.4: alpha %d, want 102", got)
+	}
+	theme := chartTheme(100, true)
+	theme.Widgets[0].Style.FillOpacity = 1.5
+	if err := theme.Validate(); err == nil {
+		t.Error("fill_opacity 1.5 should be rejected")
+	}
+}

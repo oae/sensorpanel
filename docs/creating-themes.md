@@ -385,6 +385,7 @@ sensorpanel theme snapshot-native night-flight --talking --clip-frame 30
   `style.line_width` is the thickness of the plotted line in pixels (1-16).
   Without it the line is as thick as `border_width` (at least 1), which also
   draws a frame around the chart.
+  `style.fill_opacity` (0-1) sets how opaque an `area` chart's fill is; unset, it is about 0.18.
   `style.smooth_seconds` (time-axis charts) draws a centred rolling average
   over about that many seconds, so bursty load reads as a trend instead of a
   row of spikes; an auto-scaled chart then scales to the smoothed line.
