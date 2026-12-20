@@ -159,6 +159,9 @@ type WidgetStyle struct {
 	// Ellipsis cuts text that is wider than the widget's rect and ends it with
 	// an ellipsis, measured in pixels with the widget's font.
 	Ellipsis bool `json:"ellipsis,omitempty"`
+	// ShrinkToFit draws text that is wider than the widget's rect at a smaller
+	// font size, on the same baseline, so it fits. Needs a font.
+	ShrinkToFit bool `json:"shrink_to_fit,omitempty"`
 
 	// Charts: place samples by their age across the history window instead of
 	// spreading the samples that exist over the full width.

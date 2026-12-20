@@ -1610,3 +1610,41 @@ func TestAreaFillOpacity(t *testing.T) {
 		t.Error("fill_opacity 1.5 should be rejected")
 	}
 }
+
+func TestShrinkToFitKeepsTextInsideTheRectOnItsBaseline(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "bold.ttf"), gobold.TTF, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	theme := &Theme{
+		SchemaVersion: 2, Layout: "freeform_v2", Canvas: &Canvas{Width: 120, Height: 60}, Background: "#000000",
+		BlendMode: "accurate", Assets: map[string]Asset{"bold": {Type: "font", Path: "bold.ttf"}},
+	}
+	r := New(theme, 120, 60)
+	if err := r.LoadAssets(dir); err != nil {
+		t.Fatal(err)
+	}
+	bounds := func(img *image.RGBA) (minX, maxX, maxY int) {
+		minX = 1 << 30
+		for point := range glyphSet(img) {
+			minX, maxX, maxY = min(minX, point.X), max(maxX, point.X), max(maxY, point.Y)
+		}
+		return
+	}
+	style := WidgetStyle{Font: "bold", FontSize: 30, Align: "right"}
+	plainMin, _, plainBottom := bounds(drawTextWith(r, style, "10000"))
+	if plainMin >= 30 {
+		t.Fatal("test text should overflow the 70 px rect")
+	}
+	style.ShrinkToFit = true
+	minX, maxX, bottom := bounds(drawTextWith(r, style, "10000"))
+	if minX < 30 || maxX >= 100 {
+		t.Fatalf("shrunk text spans x=%d..%d, outside 30..99", minX, maxX)
+	}
+	if bottom != plainBottom {
+		t.Fatalf("shrunk text ends at y=%d, want the baseline row %d", bottom, plainBottom)
+	}
+	assertSamePixels(t, "text that fits is untouched",
+		drawTextWith(r, WidgetStyle{Font: "bold", FontSize: 30, Align: "right"}, "42").Pix,
+		drawTextWith(r, style, "42").Pix, 120, 60)
+}

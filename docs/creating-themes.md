@@ -364,7 +364,9 @@ sensorpanel theme snapshot-native night-flight --talking --clip-frame 30
   `stroke_color`, `stroke_width` (0-8), `ellipsis` (true cuts text wider than
   the widget's rect and ends it with "…", measured in pixels with the widget's
   font; unlike `max_length` it keeps non-ASCII text and needs no character
-  count).
+  count), `shrink_to_fit` (true draws text wider than the rect at a smaller
+  font size on the same baseline, for example a 3-digit "100" in a box sized
+  for two digits; needs a `font`).
 - Charts: `history_seconds` up to 10800 (3 h; default 300). History is stored
   at most 1800 points per series, averaged into buckets, persisted to
   `$XDG_STATE_HOME/sensorpanel/history/` every 60 s and on shutdown.

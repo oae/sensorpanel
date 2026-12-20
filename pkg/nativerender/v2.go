@@ -769,13 +769,16 @@ func (r *Renderer) v2Text(img *image.RGBA, rect image.Rectangle, value string, s
 			value = fitEllipsis(value, rect.Dx(), "\u2026", func(s string) int { return font.MeasureString(face, s).Ceil() })
 		}
 		width := font.MeasureString(face, value).Ceil()
+		baseline := y + face.Metrics().Ascent.Ceil()
+		if style.ShrinkToFit && width > rect.Dx() {
+			face, width = r.shrunkFace(style, value, rect.Dx(), face, width)
+		}
 		switch style.Align {
 		case "center":
 			x += (rect.Dx() - width) / 2
 		case "right":
 			x += rect.Dx() - width
 		}
-		baseline := y + face.Metrics().Ascent.Ceil()
 		paint = func(dx, dy int, c color.RGBA) {
 			drawer := font.Drawer{
 				Dst: img, Src: image.NewUniform(r.textColour(c)), Face: face,
@@ -850,6 +853,30 @@ func fitEllipsis(value string, width int, ellipsis string, measure func(string) 
 
 // fontFace returns the cached face of a style's font asset, or nil when the
 // asset is not loaded.
+// shrunkFace returns the largest face of style's font, at most its size, in
+// which value is no wider than maxWidth, and the text's width in it. If none
+// fits it returns the smallest it tried.
+func (r *Renderer) shrunkFace(style WidgetStyle, value string, maxWidth int, face font.Face, width int) (font.Face, int) {
+	size := style.FontSize
+	if size <= 0 {
+		size = 24
+	}
+	for size > 6 && width > maxWidth {
+		next := size * maxWidth / width
+		if next >= size {
+			next = size - 1
+		}
+		size = max(next, 6)
+		smaller := style
+		smaller.FontSize = size
+		if f := r.fontFace(smaller); f != nil {
+			face = f
+			width = font.MeasureString(face, value).Ceil()
+		}
+	}
+	return face, width
+}
+
 func (r *Renderer) fontFace(style WidgetStyle) font.Face {
 	parsed := r.assetFonts[style.Font]
 	if parsed == nil {
