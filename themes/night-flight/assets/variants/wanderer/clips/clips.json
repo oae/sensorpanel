@@ -15,7 +15,7 @@
         108
       ],
       "dir": "blink",
-      "tiles": 179
+      "tiles": 161
     },
     {
       "id": "glance",
@@ -26,7 +26,7 @@
         72
       ],
       "dir": "glance",
-      "tiles": 17529
+      "tiles": 15101
     },
     {
       "id": "hair_touch",
@@ -37,7 +37,7 @@
         72
       ],
       "dir": "hair_touch",
-      "tiles": 27613
+      "tiles": 23582
     },
     {
       "id": "gear_touch",
@@ -48,7 +48,7 @@
         72
       ],
       "dir": "gear_touch",
-      "tiles": 24346
+      "tiles": 20521
     },
     {
       "id": "companion",
@@ -59,7 +59,7 @@
         72
       ],
       "dir": "companion",
-      "tiles": 25526
+      "tiles": 20730
     },
     {
       "id": "stretch",
@@ -70,7 +70,7 @@
         72
       ],
       "dir": "stretch",
-      "tiles": 56270
+      "tiles": 45779
     },
     {
       "id": "yawn",
@@ -81,7 +81,7 @@
         72
       ],
       "dir": "yawn",
-      "tiles": 39137
+      "tiles": 32508
     },
     {
       "id": "wave",
@@ -92,7 +92,7 @@
         72
       ],
       "dir": "wave",
-      "tiles": 29266
+      "tiles": 24748
     },
     {
       "id": "nod",
@@ -103,7 +103,7 @@
         72
       ],
       "dir": "nod",
-      "tiles": 13195
+      "tiles": 10767
     },
     {
       "id": "startled",
@@ -114,7 +114,7 @@
         72
       ],
       "dir": "startled",
-      "tiles": 25012
+      "tiles": 20369
     },
     {
       "id": "cheer",
@@ -125,7 +125,7 @@
         72
       ],
       "dir": "cheer",
-      "tiles": 37889
+      "tiles": 30756
     },
     {
       "id": "vibe",
@@ -136,7 +136,7 @@
         72
       ],
       "dir": "vibe",
-      "tiles": 72148
+      "tiles": 58896
     },
     {
       "id": "talk",
@@ -146,7 +146,7 @@
         0
       ],
       "dir": "talk",
-      "tiles": 264
+      "tiles": 246
     }
   ]
 }

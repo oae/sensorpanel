@@ -1,57 +1,57 @@
 {
   "pill-ok": {
-    "x": 350,
-    "y": 612,
-    "width": 95,
-    "height": 27
+    "x": 327,
+    "y": 547,
+    "width": 118,
+    "height": 32
   },
   "pill-working": {
-    "x": 325,
-    "y": 612,
-    "width": 120,
-    "height": 27
+    "x": 295,
+    "y": 547,
+    "width": 150,
+    "height": 32
   },
   "pill-needs_you": {
-    "x": 317,
-    "y": 612,
-    "width": 128,
-    "height": 27
+    "x": 285,
+    "y": 547,
+    "width": 160,
+    "height": 32
   },
   "pill-problem": {
-    "x": 299,
-    "y": 612,
-    "width": 146,
-    "height": 27
+    "x": 269,
+    "y": 547,
+    "width": 176,
+    "height": 32
   },
   "chip-ok": {
-    "x": 47,
-    "y": 710,
-    "width": 14,
-    "height": 11
+    "x": 55,
+    "y": 691,
+    "width": 16,
+    "height": 14
   },
   "chip-warn": {
-    "x": 48,
-    "y": 710,
-    "width": 12,
-    "height": 11
+    "x": 55,
+    "y": 691,
+    "width": 16,
+    "height": 14
   },
   "chip-off": {
-    "x": 48,
-    "y": 710,
-    "width": 12,
-    "height": 11
+    "x": 55,
+    "y": 690,
+    "width": 16,
+    "height": 16
   },
   "chip-zz": {
-    "x": 48,
-    "y": 710,
-    "width": 12,
-    "height": 12
+    "x": 56,
+    "y": 691,
+    "width": 14,
+    "height": 15
   },
   "chip-busy": {
-    "x": 48,
-    "y": 710,
-    "width": 12,
-    "height": 11
+    "x": 56,
+    "y": 691,
+    "width": 14,
+    "height": 14
   },
   "reset": {
     "x": 143,

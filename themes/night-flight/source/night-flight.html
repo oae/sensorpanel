@@ -19,8 +19,12 @@
   sprite they are. Everything else is background.
 
   Below the portrait the panel is, from the top: the Homelab Bot banner, AI usage,
-  agents, CPU/GPU and the NET/RAM/PC DRAW strip (idle: banner, AI limits, while you
-  were away, the CPU/GPU/PC DRAW strip, next up). The engine draws every value.
+  agents, CPU/GPU and the NET/RAM/PC DRAW strip. The idle screen keeps those frames
+  and fills the last three with: while you were away, next up, and CPU, GPU and PC
+  DRAW. The engine draws every value.
+
+  The character and her drone are drawn at their own size inside #actor and #front,
+  which scale them to make room for the banner.
 -->
 <style>@font-face{font-family:'Noto Sans';font-weight:800;src:url(../assets/fonts/NotoSans-ExtraBold.ttf)}
 @font-face{font-family:'Noto Sans';font-weight:900;src:url(../assets/fonts/NotoSans-Black.ttf)}
@@ -67,6 +71,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <path fill="#ffdf9d" d="M-20 275l124-16-46 11 18-1-111 16zM82 287l90-12-64 12zM93 306l110-14-38 13z"/>
 </g>
 <g fill="#fffada"><use href="#spark" x="154" y="177"/><use href="#spark" x="286" y="23"/><use href="#spark" x="26" y="284"/><use href="#spark" x="432" y="127"/></g>
+<g transform="translate(0 -50)">
 <circle cx="77" cy="373" r="78" fill="#ffe97e" opacity=".21"/><circle cx="77" cy="373" r="65" fill="url(#sun)"/>
 <path fill="#ffb16d" d="M-8 358l77-3-16 3 82 1-151 4ZM68 377l123-2v6zM-6 391l87-5-39 5 71 1-128 6z"/>
 <g fill="#b75f83"><path d="M0 416l14 1v-13h18v20h10v-32h7v-7h6v6h8v23h16v-13h14v-7h22v19h10v-31h15v16h11v-25h26v167H0z"/></g>
@@ -74,6 +79,8 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <g fill="#392960"><use href="#building" transform="translate(-7 572) scale(1.2 1.3)"/><use href="#building" transform="translate(43 589) scale(1.3 1.1)"/><use href="#building" transform="translate(99 559) scale(1.6 .99)"/></g>
 <g stroke="#2d2253" fill="none"><path stroke-width="3" d="M-20 271Q62 330 190 240M-20 311Q95 361 205 247M-21 319Q38 368 54 361Q122 351 168 327"/><path d="M-10 283Q83 333 209 231M-8 319Q81 370 190 272M-11 380Q73 347 226 342"/><path stroke-width="8" d="M15 267L36 478M-6 299l64-11M-9 322l53-8"/><path stroke-width="4" d="M3 312l39-20M40 313L14 295M45 280v12M53 279v11M4 288v9M33 325l3 24"/></g>
 <path fill="url(#flare)" d="M-52 340l293 4-209 3-86-4z"/>
+</g>
+<g id="actor" transform="translate(49.40 5.85) scale(0.87)">
 <!-- Windblown hair silhouette -->
 <g id="fly" class="outline">
  <path fill="#6764c3" d="M172 233Q109 318 137 379L125 366Q124 413 162 421Q142 410 148 391L174 420L296 459Q362 421 390 443L376 427Q409 439 435 428Q404 424 403 408Q444 426 484 391L470 177L322 151Z"/>
@@ -150,6 +157,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <rect x="267" y="401" width="36" height="16" rx="8" fill="#34345a"/><path stroke="#5fffe3" d="M276 406v6"/>
 </g>
 <g id="wisps" fill="none" stroke-linecap="round"><path stroke="#ffeed7" stroke-width="3" d="M226 152Q266 88 358 127Q426 149 467 99M159 211Q88 285 143 356"/><path stroke="#dce5ff" stroke-width="2" d="M287 122Q327 113 371 138Q436 171 480 127M427 334Q468 344 476 329"/></g>
+</g>
 <!-- Clock -->
 <g data-l="live" transform="translate(18 105) skewX(-8)">
  <text font-size="108" class="bold" x="1" y="6" letter-spacing="-6" style="fill:#1d1b50">20:41</text>
@@ -159,6 +167,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <path fill="#7ffff3" d="M328 27l-15 61h3l15-61Z"/>
 <text x="435" y="45" text-anchor="end" class="small ice">OFFICE</text><text data-l="live" x="436" y="93" text-anchor="end" class="slab" font-size="48">24°</text>
 <g id="embers" fill="#fff6bd"/>
+<g id="front" transform="translate(49.40 5.85) scale(0.87)">
 <!-- Relay drone -->
 <g id="drone">
  <g class="outline" transform="rotate(-9 84 445)">
@@ -174,30 +183,31 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  </g>
  <path d="M124 380l13-20m-6 30 22-10" stroke="#191438" stroke-width="10"/><path d="M124 380l13-20m-6 30 22-10" stroke="#ffe674" stroke-width="5"/>
 </g>
-<path fill="#171634" d="M0 591L462 575V747H0Z"/>
+</g>
+<path fill="#171634" d="M0 521L462 505V747H0Z"/>
 <!-- Homelab Bot banner: the frame with its pointer at the speaker, the tab and the
      chips. The engine writes the state pill, the time, the two lines and the chips' marks. -->
 <path fill="url(#grid)" d="M0 719H462V1162H0Z"/>
 <g>
- <path fill="#1b1e48" d="M0 603L57 600.3L72 591L93 598.6L462 581V719L0 747Z"/>
- <path fill="none" stroke="#7974d7" stroke-width="2.5" stroke-linejoin="round" d="M0 603L57 600.3L72 591L93 598.6L462 581"/>
+ <path fill="#1b1e48" d="M0 533L97 528.4L112 519.0L133 526.7L462 511V719L0 747Z"/>
+ <path fill="none" stroke="#7974d7" stroke-width="2.5" stroke-linejoin="round" d="M0 533L97 528.4L112 519.0L133 526.7L462 511"/>
  <path fill="none" stroke="#7974d7" stroke-opacity=".45" stroke-width="2" d="M0 747L462 719"/>
- <path fill="#b7b5ff" d="M18 613H162L155 638H18Z"/>
- <text x="27" y="631.5" font-size="16.5" letter-spacing=".2" class="bold ink">HOMELAB BOT</text>
- <g fill="#272c5d"><rect x="21" y="706" width="45" height="19" rx="4"/><rect x="73" y="706" width="81" height="19" rx="4"/><rect x="161" y="706" width="81" height="19" rx="4"/><rect x="249" y="706" width="67" height="19" rx="4"/></g>
- <text x="28" y="720" font-size="12" letter-spacing=".4" class="mono muted">HA</text><text x="80" y="720" font-size="12" letter-spacing=".4" class="mono muted">SERVARR</text><text x="168" y="720" font-size="12" letter-spacing=".4" class="mono muted">BACKUPS</text><text x="256" y="720" font-size="12" letter-spacing=".4" class="mono muted">SABER</text>
+ <path fill="#b7b5ff" d="M18 547H196L187 579H18Z"/>
+ <text x="28" y="570.4" font-size="20.5" letter-spacing=".25" class="bold ink">HOMELAB BOT</text>
+ <g fill="#272c5d"><rect x="21" y="686" width="57" height="24" rx="5"/><rect x="86" y="686" width="102" height="24" rx="5"/><rect x="196" y="686" width="102" height="24" rx="5"/><rect x="306" y="686" width="84" height="24" rx="5"/></g>
+ <text x="29" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">HA</text><text x="94" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">SERVARR</text><text x="204" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">BACKUPS</text><text x="314" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">SABER</text>
 </g>
 <!-- Sprites: the marks the fonts have no glyph for. One layer each (window.NF_SPRITES),
      drawn where the first widget that shows it puts it. -->
-<g data-l="pill-ok"><rect x="351" y="613" width="93" height="25" rx="12.5" fill="#6dfdec" fill-opacity=".13" stroke="#6dfdec" stroke-width="2"/><g transform="translate(366 625.5)" fill="#6dfdec"><circle r="5.5"/></g></g>
-<g data-l="pill-working"><rect x="326" y="613" width="118" height="25" rx="12.5" fill="#ffd166" fill-opacity=".13" stroke="#ffd166" stroke-width="2"/><g transform="translate(341 625.5)" fill="#ffd166"><circle r="4.6" fill="none" stroke="#ffd166" stroke-width="1.8"/><path d="M0 -4.6A4.6 4.6 0 0 0 0 4.6Z"/></g></g>
-<g data-l="pill-needs_you"><rect x="318" y="613" width="126" height="25" rx="12.5" fill="#ff8461" fill-opacity=".13" stroke="#ff8461" stroke-width="2"/><g transform="translate(333 625.5)" fill="#ff8461"><circle r="5.5"/></g></g>
-<g data-l="pill-problem"><rect x="300" y="613" width="144" height="25" rx="12.5" fill="#ff5f5f" fill-opacity=".13" stroke="#ff5f5f" stroke-width="2"/><g transform="translate(315 625.5)" fill="#ff5f5f"><path stroke="#ff5f5f" stroke-width="2" stroke-linejoin="round" d="M0 -5L5.8 4.6H-5.8Z"/></g></g>
-<g data-l="chip-ok" transform="translate(54 715.5)"><path class="line" color="#6dfdec" stroke-width="2.3" d="M-4.6 .4l3.2 3.3 6-7.2"/></g>
-<g data-l="chip-warn" transform="translate(54 715.5)"><path fill="#ffd166" stroke="#ffd166" stroke-width="1.6" stroke-linejoin="round" d="M0 -4.4L4.9 4H-4.9Z"/></g>
-<g data-l="chip-off" transform="translate(54 715.5)"><path class="line" color="#ff5f5f" stroke-width="2.3" d="M-4 -4l8 8M4 -4l-8 8"/></g>
-<g data-l="chip-zz" transform="translate(54 715.5)"><path class="line" color="#b4b6e9" stroke-width="2.1" d="M-3.6 -3.8H3.6L-3.6 4.2H3.6"/></g>
-<g data-l="chip-busy" transform="translate(54 715.5)" fill="#ffd166"><circle r="4.6" fill="none" stroke="#ffd166" stroke-width="1.8"/><path d="M0 -4.6A4.6 4.6 0 0 0 0 4.6Z"/></g>
+<g data-l="pill-ok"><rect x="328" y="548" width="116" height="30" rx="15.0" fill="#6dfdec" fill-opacity=".13" stroke="#6dfdec" stroke-width="2"/><g transform="translate(347 563.0) scale(1.28)" fill="#6dfdec"><circle r="5.5"/></g></g>
+<g data-l="pill-working"><rect x="296" y="548" width="148" height="30" rx="15.0" fill="#ffd166" fill-opacity=".13" stroke="#ffd166" stroke-width="2"/><g transform="translate(315 563.0) scale(1.28)" fill="#ffd166"><circle r="4.6" fill="none" stroke="#ffd166" stroke-width="1.8"/><path d="M0 -4.6A4.6 4.6 0 0 0 0 4.6Z"/></g></g>
+<g data-l="pill-needs_you"><rect x="286" y="548" width="158" height="30" rx="15.0" fill="#ff8461" fill-opacity=".13" stroke="#ff8461" stroke-width="2"/><g transform="translate(305 563.0) scale(1.28)" fill="#ff8461"><circle r="5.5"/></g></g>
+<g data-l="pill-problem"><rect x="270" y="548" width="174" height="30" rx="15.0" fill="#ff5f5f" fill-opacity=".13" stroke="#ff5f5f" stroke-width="2"/><g transform="translate(289 563.0) scale(1.28)" fill="#ff5f5f"><path stroke="#ff5f5f" stroke-width="2" stroke-linejoin="round" d="M0 -5L5.8 4.6H-5.8Z"/></g></g>
+<g data-l="chip-ok" transform="translate(63 698.0) scale(1.28)"><path class="line" color="#6dfdec" stroke-width="2.3" d="M-4.6 .4l3.2 3.3 6-7.2"/></g>
+<g data-l="chip-warn" transform="translate(63 698.0) scale(1.28)"><path fill="#ffd166" stroke="#ffd166" stroke-width="1.6" stroke-linejoin="round" d="M0 -4.4L4.9 4H-4.9Z"/></g>
+<g data-l="chip-off" transform="translate(63 698.0) scale(1.28)"><path class="line" color="#ff5f5f" stroke-width="2.3" d="M-4 -4l8 8M4 -4l-8 8"/></g>
+<g data-l="chip-zz" transform="translate(63 698.0) scale(1.28)"><path class="line" color="#b4b6e9" stroke-width="2.1" d="M-3.6 -3.8H3.6L-3.6 4.2H3.6"/></g>
+<g data-l="chip-busy" transform="translate(63 698.0) scale(1.28)" fill="#ffd166"><circle r="4.6" fill="none" stroke="#ffd166" stroke-width="1.8"/><path d="M0 -4.6A4.6 4.6 0 0 0 0 4.6Z"/></g>
 <g data-l="reset" transform="translate(150 817.5)"><path class="line" color="#b5beec" stroke-width="1.9" d="M4.54 -1.22A4.7 4.7 0 1 1 1.22 -4.54"/><path fill="#b5beec" d="M4.6 -3.6L1.8 -7.2L.4 -2Z"/></g>
 <!-- AI usage: the tab, the group names, the rings' captions and the fixed parts of the model rows -->
 <g transform="translate(0 751)">
@@ -289,11 +299,14 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <g fill="#fffada"><use href="#spark" x="154" y="177"/><use href="#spark" x="286" y="23"/><use href="#spark" x="26" y="284"/><use href="#spark" x="432" y="127"/></g>
 
 
+<g transform="translate(0 -50)">
 <g fill="#2a2860"><path d="M0 416l14 1v-13h18v20h10v-32h7v-7h6v6h8v23h16v-13h14v-7h22v19h10v-31h15v16h11v-25h26v167H0z"/></g>
 <g fill="#1f1c4c"><use href="#building" transform="translate(1 518) scale(.7 .92)"/><use href="#building" transform="translate(43 508) scale(.92 .71)"/><use href="#building" transform="translate(94 538) scale(.7 1.21)"/><use href="#building" transform="translate(127 534) scale(1.2 1.37)"/></g>
 <g fill="#141236"><use href="#building" transform="translate(-7 572) scale(1.2 1.3)"/><use href="#building" transform="translate(43 589) scale(1.3 1.1)"/><use href="#building" transform="translate(99 559) scale(1.6 .99)"/></g>
 <g stroke="#2d2253" fill="none"><path stroke-width="3" d="M-20 271Q62 330 190 240M-20 311Q95 361 205 247M-21 319Q38 368 54 361Q122 351 168 327"/><path d="M-10 283Q83 333 209 231M-8 319Q81 370 190 272M-11 380Q73 347 226 342"/><path stroke-width="8" d="M15 267L36 478M-6 299l64-11M-9 322l53-8"/><path stroke-width="4" d="M3 312l39-20M40 313L14 295M45 280v12M53 279v11M4 288v9M33 325l3 24"/></g>
+</g>
 
+<g id="actor" transform="translate(49.40 5.85) scale(0.87)">
 <!-- Windblown hair silhouette -->
 <g id="fly" class="outline">
  <path fill="#6764c3" d="M172 233Q109 318 137 379L125 366Q124 413 162 421Q142 410 148 391L174 420L296 459Q362 421 390 443L376 427Q409 439 435 428Q404 424 403 408Q444 426 484 391L470 177L322 151Z"/>
@@ -370,11 +383,12 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <rect x="267" y="401" width="36" height="16" rx="8" fill="#34345a"/><path stroke="#5fffe3" d="M276 406v6"/>
 </g>
 <g id="wisps" fill="none" stroke-linecap="round"><path stroke="#ffeed7" stroke-width="3" d="M226 152Q266 88 358 127Q426 149 467 99M159 211Q88 285 143 356"/><path stroke="#dce5ff" stroke-width="2" d="M287 122Q327 113 371 138Q436 171 480 127M427 334Q468 344 476 329"/></g>
+</g>
 <rect width="462" height="630" fill="#4a52c8" style="mix-blend-mode:multiply" opacity=".62"/>
-<mask id="moonCut"><rect width="462" height="630" fill="#fff"/><circle cx="66" cy="306" r="31" fill="#000"/></mask>
-<circle cx="52" cy="318" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="318" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
+<mask id="moonCut"><rect width="462" height="630" fill="#fff"/><circle cx="66" cy="262" r="31" fill="#000"/></mask>
+<circle cx="52" cy="274" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="274" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
 <g id="nightStars" fill="#fffbe6"/>
-<g class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g>
+<g transform="translate(36 -4)"><g class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g></g>
 <!-- Clock -->
 <g data-l="live" transform="translate(18 105) skewX(-8)">
  <text font-size="108" class="bold" x="1" y="6" letter-spacing="-6" style="fill:#1d1b50">20:41</text>
@@ -384,6 +398,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <path fill="#7ffff3" d="M328 27l-15 61h3l15-61Z"/>
 <text x="435" y="45" text-anchor="end" class="small ice">OFFICE</text><text data-l="live" x="436" y="93" text-anchor="end" class="slab" font-size="48">24°</text>
 <g id="embers" fill="#fff6bd"/>
+<g id="front" transform="translate(49.40 5.85) scale(0.87)">
 <!-- Relay drone -->
 <g id="drone">
  <g class="outline" transform="rotate(-9 84 445)">
@@ -399,37 +414,55 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  </g>
  <path d="M124 380l13-20m-6 30 22-10" stroke="#191438" stroke-width="10"/><path d="M124 380l13-20m-6 30 22-10" stroke="#ffe674" stroke-width="5"/>
 </g>
-<path fill="#171634" d="M0 591L462 575V747H0Z"/>
+</g>
+<path fill="#171634" d="M0 521L462 505V747H0Z"/>
 <!-- Homelab Bot banner: the frame with its pointer at the speaker, the tab and the
      chips. The engine writes the state pill, the time, the two lines and the chips' marks. -->
-<path fill="url(#grid)" d="M0 719H462V1319H0Z"/>
+<path fill="url(#grid)" d="M0 719H462V1162H0Z"/>
 <g>
- <path fill="#1b1e48" d="M0 603L57 600.3L72 591L93 598.6L462 581V719L0 747Z"/>
- <path fill="none" stroke="#7974d7" stroke-width="2.5" stroke-linejoin="round" d="M0 603L57 600.3L72 591L93 598.6L462 581"/>
+ <path fill="#1b1e48" d="M0 533L97 528.4L112 519.0L133 526.7L462 511V719L0 747Z"/>
+ <path fill="none" stroke="#7974d7" stroke-width="2.5" stroke-linejoin="round" d="M0 533L97 528.4L112 519.0L133 526.7L462 511"/>
  <path fill="none" stroke="#7974d7" stroke-opacity=".45" stroke-width="2" d="M0 747L462 719"/>
- <path fill="#b7b5ff" d="M18 613H162L155 638H18Z"/>
- <text x="27" y="631.5" font-size="16.5" letter-spacing=".2" class="bold ink">HOMELAB BOT</text>
- <g fill="#272c5d"><rect x="21" y="706" width="45" height="19" rx="4"/><rect x="73" y="706" width="81" height="19" rx="4"/><rect x="161" y="706" width="81" height="19" rx="4"/><rect x="249" y="706" width="67" height="19" rx="4"/></g>
- <text x="28" y="720" font-size="12" letter-spacing=".4" class="mono muted">HA</text><text x="80" y="720" font-size="12" letter-spacing=".4" class="mono muted">SERVARR</text><text x="168" y="720" font-size="12" letter-spacing=".4" class="mono muted">BACKUPS</text><text x="256" y="720" font-size="12" letter-spacing=".4" class="mono muted">SABER</text>
+ <path fill="#b7b5ff" d="M18 547H196L187 579H18Z"/>
+ <text x="28" y="570.4" font-size="20.5" letter-spacing=".25" class="bold ink">HOMELAB BOT</text>
+ <g fill="#272c5d"><rect x="21" y="686" width="57" height="24" rx="5"/><rect x="86" y="686" width="102" height="24" rx="5"/><rect x="196" y="686" width="102" height="24" rx="5"/><rect x="306" y="686" width="84" height="24" rx="5"/></g>
+ <text x="29" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">HA</text><text x="94" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">SERVARR</text><text x="204" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">BACKUPS</text><text x="314" y="703.2" font-size="15" letter-spacing=".4" class="mono muted">SABER</text>
 </g>
-<!-- AI usage: the limits -->
+<!-- AI usage, as on the active screen -->
 <g transform="translate(0 751)">
  <path fill="#b7b5ff" d="M0 2H172L155 41H0Z"/><path fill="#7974d7" d="M178 2h8l-17 39h-8zM192 2h5l-17 39h-5z"/>
  <text x="21" y="31" class="label ink">AI USAGE</text><path d="M215 21H322" stroke="#494b78" stroke-width="2"/>
 </g>
 <text x="22" y="823" font-size="18" class="bold" style="fill:#b4b6e9">CLAUDE</text><text x="244" y="823" font-size="18" class="bold" style="fill:#6dfdec">CODEX</text>
 <text x="66" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text><text x="177" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">FABLE</text><text x="288" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">SESSION</text><text x="399" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text>
-<!-- While you were away -->
-<g transform="translate(0 960)"><path fill="#b7b5ff" d="M0 2H348L331 41H0Z"/><path fill="#7974d7" d="M354 2h8l-17 39h-8zM368 2h5l-17 39h-5z"/><text x="21" y="31" class="label ink">WHILE YOU WERE AWAY</text><path d="M36 120V306" stroke="#50537c" stroke-width="3"/></g>
-<g transform="translate(0 174)">
+<path fill="#2d3156" d="M22 939H441V941H22Z"/>
+<circle cx="34" cy="968" r="15" fill="#11162f"/><circle cx="34" cy="968" r="12" fill="#ff8461"/><text x="34" y="973.4" text-anchor="middle" font-size="15" class="bold ink">O</text><text x="56" y="967" font-size="20" class="bold">OPUS</text><text x="441" y="991" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<circle cx="34" cy="1019" r="15" fill="#11162f"/><circle cx="34" cy="1019" r="12" fill="#c9a8ff"/><text x="34" y="1024.4" text-anchor="middle" font-size="15" class="bold ink">F</text><text x="56" y="1018" font-size="20" class="bold">FABLE</text><text x="441" y="1042" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<circle cx="34" cy="1070" r="15" fill="#11162f"/><circle cx="34" cy="1070" r="12" fill="#ffd166"/><text x="34" y="1075.4" text-anchor="middle" font-size="15" class="bold ink">S</text><text x="56" y="1069" font-size="20" class="bold">SONNET</text><text x="441" y="1093" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<circle cx="34" cy="1121" r="15" fill="#11162f"/><circle cx="34" cy="1121" r="12" fill="#6dfdec"/><text x="34" y="1126.4" text-anchor="middle" font-size="15" class="bold ink">G</text><text x="56" y="1120" font-size="20" class="bold">GPT</text><text x="441" y="1144" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<path fill="#2d3156" d="M0 1160H462V1162H0Z"/>
+<!-- While you were away, in the agents' box -->
+<g transform="translate(0 1167)">
+ <path fill="#363565" opacity=".32" d="M462 36L378 243l43-26-25 51 66-36ZM462 7l-37 80 14-10 23-47z"/>
+ <path fill="url(#tone)" opacity=".55" d="M462 80L383 275H462Z"/>
+ <path fill="#b7b5ff" d="M0 2H348L331 41H0Z"/><path fill="#7974d7" d="M354 2h8l-17 39h-8zM368 2h5l-17 39h-5z"/>
+ <text x="21" y="31" class="label ink">WHILE YOU WERE AWAY</text>
+</g>
+<path d="M36 1265V1439" stroke="#50537c" stroke-width="3"/>
+<!-- Next up, in the CPU/GPU box -->
+<g transform="translate(0 739)">
+<path fill="#10152e" d="M0 774L242 762H254L462 752V909H0Z"/>
+</g>
+<g transform="translate(0 1489)"><path fill="#b7b5ff" d="M0 2H150L133 41H0Z"/><path fill="#7974d7" d="M156 2h8l-17 39h-8zM170 2h5l-17 39h-5z"/><text x="21" y="31" class="label ink">NEXT UP</text></g>
+<text x="168" y="1557" font-size="23">Claude weekly resets</text><text x="168" y="1591" font-size="23">Fable resets</text>
+<!-- CPU, GPU and PC DRAW, in the NET/RAM/PC DRAW strip -->
+<g transform="translate(0 492)">
 <path fill="#2d3156" d="M0 1161L462 1147V1284L0 1299Z"/>
 <path fill="#212546" d="M191 1155L322 1151L301 1290L169 1294Z"/>
 <g transform="translate(24 1189)"><text class="small muted">CPU</text><text y="54" x="56.2" font-size="26" class="slab ice">%</text></g>
 <g transform="translate(239 1189)" text-anchor="middle"><text class="small muted">GPU</text><text y="54" x="1.7" text-anchor="start" font-size="26" class="slab fire">%</text></g>
 <g transform="translate(387 1186)" text-anchor="middle"><text class="small muted">PC DRAW</text><use href="#flash" transform="translate(-16 80) scale(.68)" fill="#ffe262"/><text x="9" y="88" font-size="22" class="gold">W</text></g>
 </g>
-<!-- Next up -->
-<g transform="translate(0 1540)"><path fill="#b7b5ff" d="M0 2H150L133 41H0Z"/><path fill="#7974d7" d="M156 2h8l-17 39h-8zM170 2h5l-17 39h-5z"/><text x="21" y="31" class="label ink">NEXT UP</text><path d="M187 21H442" stroke="#494b78" stroke-width="2"/><text x="168" y="66" font-size="25">Claude weekly resets</text><text x="168" y="106" font-size="25">Fable resets</text></g>
 <path fill="url(#endSky)" d="M0 1818L462 1793V1920H0Z"/>
 <path fill="#7568d0" d="M0 1813L462 1788V1794L0 1819Z"/>
 <path fill="#3c3a8a" d="M189 1890L462 1836V1841L375 1858L416 1855L303 1874L364 1857ZM10 1918l212-38-53 14 27-1-121 24z"/>
@@ -474,9 +507,9 @@ if(idle){
   set('drone',`translate(${4*f} ${8*w}) rotate(${f*7} 87 441)`);
   $('arc').style.opacity=.45+.38*sin(4*a);
   embers.forEach((el,i)=>{
-   const p=(i*.618+t/6)%1,x=-12+p*500,y=506-(i*53%258)-p*132+14*sin(3*a+i);
+   const p=(i*.618+t/6)%1,x=-12+p*500,y=446-(i*53%258)-p*132+14*sin(3*a+i);
    el.setAttribute('transform',`translate(${x} ${y}) rotate(${-24+19*sin(i+4*a)}) scale(${.6+.35*sin(a*4+i)})`);
-   el.style.opacity=(x>145&&x<325&&y>255&&y<413)?0:.6+.4*sin(i+2*a);
+   el.style.opacity=(x>176&&x<332&&y>228&&y<365)?0:.6+.4*sin(i+2*a);
   });
   set('burst',`rotate(${8*f}) scale(${1+.06*sin(a*5)})`);
   set('meteor',`translate(${560-(t%6)*305} ${20+(t%6)*147})`);
@@ -513,11 +546,11 @@ function pose(clip,seconds,root){
  const layered=!track && id!=='blink';
  if(layered){
   const deck=root.cloneNode(true);
-  const cut=deck.querySelector('#drone').nextElementSibling;
+  const cut=deck.querySelector('#front').nextElementSibling;
   while(cut.nextElementSibling)cut.nextElementSibling.remove();
-  deck.style.cssText='position:absolute;left:0;top:0;height:589px;transform:translateZ(0)';
-  deck.style.clipPath='polygon(0 150px,187px 150px,187px 110px,304px 110px,304px 96px,462px 96px,462px 577px,0 589px)';
-  deck.setAttribute('viewBox','0 0 462 589');
+  deck.style.cssText='position:absolute;left:0;top:0;height:519px;transform:translateZ(0)';
+  deck.style.clipPath='polygon(0 136px,212px 136px,212px 101px,314px 101px,314px 88px,462px 88px,462px 507px,0 519px)';
+  deck.setAttribute('viewBox','0 0 462 519');
   // Keep shared paints and symbols in the original document's defs.
   deck.querySelector('defs').replaceChildren();
   root=deck;
