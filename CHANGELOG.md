@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.5.0](https://github.com/oae/sensorpanel/compare/v1.4.0...v1.5.0) (2026-12-20)
+
+
+### Features
+
+* **nativerender:** a sleep scene for idle mode ([b2ab888](https://github.com/oae/sensorpanel/commit/b2ab8887b3a91abeb9eb7bcabee972cd83c9c4d6))
+* **nativerender:** add style.line_width for charts ([a198eab](https://github.com/oae/sensorpanel/commit/a198eabb9d159ca6b815b5b8e3203caf4ca7bd29))
+* **nativerender:** add the ring widget, visible_if equals and binding.missing ([8845fb2](https://github.com/oae/sensorpanel/commit/8845fb2e4d4a81cb7d57f1ab00b0d8e63a2bb616))
+* **nativerender:** set how opaque an area chart's fill is ([fe53744](https://github.com/oae/sensorpanel/commit/fe53744451e859d8880356089fc59147515886d7))
+* **night-flight:** a breathing sleep screen in moonlight grey ([7f8925d](https://github.com/oae/sensorpanel/commit/7f8925dead9091524c7a653657283637ef1e124f))
+* **night-flight:** add AI usage and the Homelab Bot banner ([fb9aec8](https://github.com/oae/sensorpanel/commit/fb9aec81f875a8351ebf4d20b9375ec9ba2cad43))
+* **night-flight:** fill empty AGENTS rows with the latest finished threads ([78c8280](https://github.com/oae/sensorpanel/commit/78c8280caa2ada58f2c722668e2464dba06860da))
+* **night-flight:** five model rows that follow the feeder's top models ([18ccfb8](https://github.com/oae/sensorpanel/commit/18ccfb8dcb2aa395733592fb5ef240c75573022e))
+* **night-flight:** taller banner, smaller character, idle on the active frames ([d523013](https://github.com/oae/sensorpanel/commit/d52301335bcc9923a1e52c0a0c1a191fdefe6094))
+
+
+### Bug Fixes
+
+* **night-flight:** cut a banner pill or time that is too long ([6cce984](https://github.com/oae/sensorpanel/commit/6cce9842bc653373216f0fab68ce15a159bedd4b))
+* **night-flight:** fit 100% CPU and GPU load in its box ([fe2b29d](https://github.com/oae/sensorpanel/commit/fe2b29d6840f4e3aa197570eb9c7d74fc78226d0))
+* **night-flight:** give a finished agent row's status the subtitle's style ([3137d6f](https://github.com/oae/sensorpanel/commit/3137d6fc38bdd3a74e7643620f9496116b803023))
+* **night-flight:** larger model row text ([5cee7ab](https://github.com/oae/sensorpanel/commit/5cee7ab5a6fb6e1b740470618da73dfd834a5a93))
+* **night-flight:** make the model names readable ([a6cb5bf](https://github.com/oae/sensorpanel/commit/a6cb5bf421a79db74d1961131c1b4ea37c12f300))
+
 ## [1.4.0](https://github.com/oae/sensorpanel/compare/v1.3.0...v1.4.0) (2026-12-16)
 
 
