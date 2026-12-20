@@ -6,6 +6,7 @@ Reads themes/night-flight/source/night-flight.html and writes
   assets/background/frame_0000.jpg .. frame_0143.jpg   6 s loop at 24 fps, 462x1920
   assets/sprites/<name>.png                            the page's window.NF_SPRITES, cropped, with alpha
   assets/idle-background.jpg                           the sleep-mode background
+  assets/sleep/frame_0001.jpg .. frame_0036.jpg        the sleep loop: 6 s at 6 fps, tinted grey
   assets/sprites.json                                  where each sprite sits on the canvas
   assets/clips/clips.json, <clip>/sheet_*.jpg, <clip>/tiles.gz
                                                        gestures, for pages that declare window.NF_CLIPS
@@ -15,10 +16,15 @@ SVG's own size, not a preview scale). Frame k shows t = k/24 s; every
 animated term in the source has a period of 6 s, so frame 143 flows into
 frame 0.
 
+The sleep loop is the page's ?layer=sleep: the active layout's art (so the
+live widgets line up as on the active screen) under the idle screen's sleeping
+scene and sleep strip, breathing. Frame k shows t = k/6 s and is tinted
+"moonlight grey": its luma mapped from #06070e to #bec4d6 with gamma 1.1.
+
 Requires google-chrome-stable (or --chrome) and Pillow.
 
   scripts/render-night-flight                 everything
-  scripts/render-night-flight --only sprites  one part: frames, sprites, idle, clips
+  scripts/render-night-flight --only sprites  one part: frames, sprites, idle, sleep, clips
   scripts/render-night-flight --only clips --clip wave --clip talk
                                               these clips, keeping the others
   scripts/render-night-flight --jobs 8 --quality 88
@@ -254,6 +260,51 @@ def render_frames(chrome, page, tmp, assets, quality, jobs):
         return sum(i * n for i, n in enumerate(diff.histogram())) / (WIDTH * HEIGHT)
 
     print(f"loop check: 143->0 mean diff {step(FRAMES - 1, 0):.3f}, 0->1 {step(0, 1):.3f}, 71->72 {step(71, 72):.3f}")
+    return sum(p.stat().st_size for p in folder.glob("frame_*.jpg"))
+
+
+SLEEP_FPS = 6
+SLEEP_FRAMES = SLEEP_FPS * SECONDS
+MOON_DARK, MOON_LIGHT, MOON_GAMMA = (0x06, 0x07, 0x0E), (0xBE, 0xC4, 0xD6), 1.1
+
+
+def moonlight(img):
+    """The picture in moonlight grey: luma from MOON_DARK to MOON_LIGHT, gamma MOON_GAMMA."""
+    luma = img.convert("RGB").convert("L")
+    return Image.merge("RGB", [luma.point([round(d + (l - d) * (v / 255) ** MOON_GAMMA) for v in range(256)])
+                               for d, l in zip(MOON_DARK, MOON_LIGHT)])
+
+
+def render_sleep(chrome, page, tmp, assets, quality, jobs):
+    """The sleep loop, ?layer=sleep at 6 fps, tinted, as the loop's JPEGs are saved."""
+    folder = assets / "sleep"
+    folder.mkdir(parents=True, exist_ok=True)
+    jobs = min(jobs, SLEEP_FRAMES)
+
+    def worker(j):
+        browser = Chrome(chrome, page, tmp)
+        try:
+            for k in range(j, SLEEP_FRAMES, jobs):
+                img = browser.shot(f"sleep_{k:04d}", f"layer=sleep&t={k / SLEEP_FPS:.6f}")
+                save_jpeg(moonlight(img), folder / f"frame_{k + 1:04d}.jpg", quality, 2)  # the loader counts from 1
+        finally:
+            browser.close()
+
+    with ThreadPoolExecutor(jobs) as pool:
+        list(pool.map(worker, range(jobs)))
+    for old in folder.glob("frame_*.jpg"):
+        if not re.fullmatch(r"frame_\d{4}", old.stem) or not 1 <= int(old.stem[6:]) <= SLEEP_FRAMES:
+            old.unlink()
+
+    def step(a, b):
+        da = Image.open(folder / f"frame_{a + 1:04d}.jpg").convert("L")
+        db = Image.open(folder / f"frame_{b + 1:04d}.jpg").convert("L")
+        diff = ImageChops.difference(da, db)
+        return sum(i * n for i, n in enumerate(diff.histogram())) / (WIDTH * HEIGHT)
+
+    last, half = SLEEP_FRAMES - 1, SLEEP_FRAMES // 2
+    print(f"sleep loop check: {last}->0 mean diff {step(last, 0):.3f}, 0->1 {step(0, 1):.3f}, "
+          f"{half - 1}->{half} {step(half - 1, half):.3f}")
     return sum(p.stat().st_size for p in folder.glob("frame_*.jpg"))
 
 
@@ -588,11 +639,11 @@ def main():
     ap.add_argument("--theme", type=Path, default=theme, help="theme directory (default: themes/night-flight)")
     ap.add_argument("--source", type=Path, help="source page (default: <theme>/source/night-flight.html)")
     ap.add_argument("--assets-out", type=Path,
-                    help="folder that receives background/, clips/, idle-background.jpg and sprites (default: <theme>/assets)")
+                    help="folder that receives background/, sleep/, clips/, idle-background.jpg and sprites (default: <theme>/assets)")
     ap.add_argument("--skip-sprites", action="store_true", help="leave the sprites and sprites.json alone")
-    ap.add_argument("--only", choices=["frames", "sprites", "idle", "clips"], help="render one part")
+    ap.add_argument("--only", choices=["frames", "sprites", "idle", "sleep", "clips"], help="render one part")
     ap.add_argument("--clip", action="append", metavar="ID", help="with --only clips: render just this clip (repeatable)")
-    ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop and clip frames")
+    ap.add_argument("--quality", type=int, default=88, help="JPEG quality of the loop, sleep and clip frames")
     ap.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 4))
     ap.add_argument("--chrome", help="Chrome binary")
     args = ap.parse_args()
@@ -612,6 +663,8 @@ def main():
             sizes["idle background"] = render_idle(chrome, page, tmp, assets)
         if args.only in (None, "frames"):
             sizes["frames"] = render_frames(chrome, page, tmp, assets, args.quality, args.jobs)
+        if args.only in (None, "sleep"):
+            sizes["sleep"] = render_sleep(chrome, page, tmp, assets, args.quality, args.jobs)
         if args.only in (None, "clips"):
             sizes["clips"] = render_clips(chrome, page, tmp, assets, args.quality, args.jobs, args.clip)
     total = 0

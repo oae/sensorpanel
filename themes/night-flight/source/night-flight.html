@@ -14,6 +14,10 @@
                      the chips' marks and the reset mark, which the fonts have no
                      glyphs for, and the badges of the model rows, one per family
     ?layer=idle-bg   the idle (sleep) background, static
+    ?layer=sleep     the sleep loop: ?layer=bg at t below the portrait, the idle
+                     screen's sleeper and sleep strip above and below it, with
+                     a breath, rising Z's and the moon's glow. ?t=<seconds> as
+                     for bg; rendered at 6 fps and tinted grey.
 
   Elements carry data-l: live (drawn by the engine, removed) or the name of the
   sprite they are. Everything else is background.
@@ -318,7 +322,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 </g>
 <g id="tails" class="outline"><path fill="url(#scarf)" d="M290 456Q399 396 425 384Q454 369 486 327V450Q446 464 406 460Q460 499 488 483L480 566Q411 569 300 488Z"/><path fill="#ac214f" stroke="none" d="M309 456Q441 428 473 390Q448 432 396 441L422 444L359 472Z"/><path fill="#ffbd62" stroke="none" d="M326 440Q426 398 474 350L482 365L451 385L459 383L404 417L427 397Z"/></g>
 <!-- Flight jacket, neck and collar -->
-<g class="outline">
+<g id="jacket" class="outline">
  <path fill="#343562" d="M115 531L167 482L283 445L390 474Q461 493 483 569V659H38Z"/>
  <path fill="#191832" d="M230 407L314 361L339 450L288 504L188 505Z"/>
  <path fill="#f99582" d="M224 403L276 343L326 340L314 396L341 447L269 479L214 452Z"/>
@@ -334,7 +338,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <path stroke-width="3" fill="none" d="M195 451Q238 469 334 424M269 493Q289 485 317 461"/>
 </g>
 <!-- Face and cast shadows -->
-<path class="outline" fill="#ffdbbc" d="M163 286Q151 307 158 336L151 363Q152 377 174 399L205 429Q215 439 228 433L292 399L335 357L340 233L199 203Z"/>
+<path id="face" class="outline" fill="#ffdbbc" d="M163 286Q151 307 158 336L151 363Q152 377 174 399L205 429Q215 439 228 433L292 399L335 357L340 233L199 203Z"/>
 <path fill="#ffab96" d="M158 311L158 276L195 231L325 242L320 337L298 369L300 330L281 309L274 303L275 319L252 300L222 307L216 334L200 304L192 315L182 303L163 325Z"/>
 <path fill="#ef877f" d="M303 326L329 319L323 365L287 400L225 432L282 389Z"/>
 <path fill="#fff5c4" d="M155 363L165 338L162 365L176 395L161 378Z"/>
@@ -367,7 +371,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <path d="M314 251l31-21m-21 37 28-14" stroke="#ffce85" stroke-width="2"/>
 </g>
 <!-- Headset -->
-<g transform="rotate(12 374 310)" class="outline">
+<g id="headset" transform="rotate(12 374 310)" class="outline">
  <path fill="#343565" d="M330 261L327 241Q341 165 296 128L322 131Q374 153 357 260Z"/>
  <path d="M319 136Q361 165 347 230" stroke="#ffb447" stroke-width="6" fill="none"/>
  <path fill="#222147" d="M390 269L417 156L424 145L431 149L413 274Z"/>
@@ -388,9 +392,9 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 </g>
 <rect width="462" height="630" fill="#4a52c8" style="mix-blend-mode:multiply" opacity=".62"/>
 <mask id="moonCut"><rect width="462" height="630" fill="#fff"/><circle cx="66" cy="262" r="31" fill="#000"/></mask>
-<circle cx="52" cy="274" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="274" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
+<circle id="moonHalo" cx="52" cy="274" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="274" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
 <g id="nightStars" fill="#fffbe6"/>
-<g transform="translate(36 -4)"><g class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g></g>
+<g transform="translate(36 -4)"><g id="zzz" class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g></g>
 <!-- Clock -->
 <g data-l="live" transform="translate(18 105) skewX(-8)">
  <text font-size="108" class="bold" x="1" y="6" letter-spacing="-6" style="fill:#1d1b50">20:41</text>
@@ -485,15 +489,19 @@ const dummy=document.createElementNS('http://www.w3.org/2000/svg','g');
 const $=id=>document.getElementById(id)||dummy, ns='http://www.w3.org/2000/svg';
 function node(parent,kind,attrs){const n=document.createElementNS(ns,kind);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.appendChild(n);return n}
 let seed=4663;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-if(idle){
+// The idle screen's night sky. ?layer=sleep draws it again, from the same seed.
+function idleScene(){
  const add=(g,n,ymax,big)=>{for(let i=0;i<n;i++)node($(g),'circle',{cx:rand()*462,cy:rand()*ymax,r:rand()*(big?1.8:1.2)+.4,opacity:.4+rand()*.6})};
  add('skyDust',90,330,false);add('nightStars',26,290,true);
+}
+if(idle){
+ idleScene();
 }else{
  for(let i=0;i<75;i++)node($('skyDust'),'circle',{cx:rand()*462,cy:rand()*267,r:rand()*1.6+.4,opacity:.25+rand()*.75});
  const embers=Array.from({length:17},(_,i)=>node($('embers'),'path',{d:'M-6 0L1-2L7 0L0 2Z',fill:i%3?'#fff7bf':'#ff9665'}));
  const tau=2*Math.PI, sin=Math.sin;
  const set=(id,v)=>$(id).setAttribute('transform',v);
- const fixed=params.get('t'), motion=matchMedia('(prefers-reduced-motion: reduce)');
+ const fixed=params.get('t')??(layer==='sleep'?'0':null), motion=matchMedia('(prefers-reduced-motion: reduce)');
  // Every term is periodic over 6 s, so frame 143 flows into frame 0.
  function frame(t){
   const a=t*tau/6, f=sin(a*2), w=sin(a*3+.5), drift=sin(a);
@@ -541,7 +549,7 @@ function pose(clip,seconds,root){
  if(!(i>0.0001 && i<frames-1.0001))return;
  // Chrome can change antialiasing on the lower console when a rotated element
  // changes the SVG's paint bounds. Composite the acting area independently.
- const layered=!track && id!=='blink';
+ const layered=!track && id!=='blink' && id!=='breathe';
  if(layered){
   const deck=root.cloneNode(true);
   const cut=deck.querySelector('#front').nextElementSibling;
@@ -743,6 +751,13 @@ function pose(clip,seconds,root){
   }
   case 'blink':
    lids(keys(0,0,1,.46,2,1,3,.94,4,.37,5,0));break;
+  case 'breathe':{
+   // ?layer=sleep: one slow breath over the clip, the shoulders leading.
+   const b=.5-.5*cos(2*PI*i/frames);
+   shoulders(2.6*b);
+   head(.3*b,-2*b,-.5*b,-1.5*b);
+   break;
+  }
   case 'glance':{
    const look=hold(1,5,25,29), turn=hold(3,12,24,35);
    gaze(8.5*look,-1.4*look,1-.05*look);
@@ -812,6 +827,55 @@ function pose(clip,seconds,root){
 if(layer==='bg' && params.has('clip')){
  const clip=window.NF_CLIPS.find(c=>c.id===params.get('clip'));
  if(clip)pose(clip,Number(params.get('ct')),root);
+}
+</script>
+<script>
+// ?layer=sleep&t=<seconds>: the sleep loop, 6 s like ?layer=bg. Below the
+// portrait it is ?layer=bg at t, untouched, so the widgets drawn over the active
+// screen line up; above the banner and in the bottom strip it is the idle screen,
+// with one slow breath, Z's rising from the sleeper and the moon's glow pulsing.
+// scripts/render-night-flight renders it at 6 fps and tints it moonlight grey.
+if(layer==='sleep'){
+ // The active background moves into a shadow root, as it is, so that its paint
+ // servers and ids stay apart from the idle scene's (as the Wanderer's clips do).
+ const base=document.createElement('div');
+ root.before(base);
+ base.attachShadow({mode:'open'}).append(document.querySelector('style').cloneNode(true),root);
+ // Both cuts run inside shapes the two screens draw alike: the dark band under
+ // the portrait, above the banner's frame, and the violet line over the strip.
+ const cut="path('M0 0H462V508L0 524Z M0 1816L462 1791V1920H0Z')";
+ const {sin,cos,PI}=Math, tau=2*PI, ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+ function draw(t){
+  document.getElementById('sleep')?.remove();
+  document.body.append(document.getElementById('idle').content.cloneNode(true));
+  const svg=document.body.lastElementChild;
+  svg.id='sleep';
+  svg.style.cssText=`position:absolute;top:0;left:0;will-change:transform;clip-path:${cut}`;
+  for(const el of [...svg.children])if(el.tagName!=='defs'&&(el.dataset.l||'bg')!=='bg')el.remove();
+  seed=4663;idleScene();
+  // One breath per loop, in over the first half and out over the second.
+  pose({id:'breathe',frames:144,track:false},t,svg);
+  // A soft glow round the moon brightens and dims once, a quarter loop after the breath.
+  const glow=.5-.5*cos(tau*t/6-PI/2);
+  const paint=node(svg.querySelector('defs'),'radialGradient',{id:'moonGlow'});
+  node(paint,'stop',{offset:.38,'stop-color':'#fff6d6','stop-opacity':.36});
+  node(paint,'stop',{offset:.7,'stop-color':'#fff3c4','stop-opacity':.1});
+  node(paint,'stop',{offset:1,'stop-color':'#fff3c4','stop-opacity':0});
+  $('moonHalo').before(node(svg,'circle',{cx:52,cy:274,r:86+10*glow,fill:'url(#moonGlow)',opacity:.25+.75*glow}));
+  // Three Z's, a third of a loop apart, rise from beside the face, grow and fade.
+  const zzz=$('zzz');
+  zzz.replaceChildren();
+  for(let k=0;k<3;k++){
+   const p=(t/6+k/3)%1;
+   const x=130-84*p+4*sin(tau*1.5*p), y=294-110*p, size=(20+30*p)/40;
+   const z=node(zzz,'text',{'font-size':40,class:'bold',opacity:ease(p/.16)*ease((1-p)/.38),
+    transform:`translate(${x} ${y}) rotate(${6*sin(tau*1.25*p)}) scale(${size})`});
+   z.textContent='Z';
+  }
+ }
+ const fixed=params.get('t');
+ if(fixed!==null)draw(Number(fixed)%6);
+ else{const epoch=performance.now();setInterval(()=>draw((performance.now()-epoch)/1000%6),1000/24)}
 }
 </script>
 </html>

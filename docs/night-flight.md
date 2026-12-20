@@ -49,10 +49,18 @@ sensorpanel run --orientation 90 --renderer native
 | Next episode | the next show on your watch list | `next_episode_show`, `next_episode` |
 
 After 20 s without keyboard or mouse input (Linux, needs read access to
-`/dev/input`) the panel goes to its **sleep screen** at 1 fps. Every box
-keeps its place; only the contents change: she sleeps, AGENTS becomes
-**WHILE YOU WERE AWAY** (the newest events), CPU/GPU becomes **NEXT UP** (usage
-resets and the next episode), and NET/RAM becomes a compact CPU, GPU and PC DRAW row.
+`/dev/input`) the panel goes to its **sleep screen**: the same dashboard,
+with the same live values, in moonlight grey. She falls asleep with her drone
+under a moon: she breathes, Z's drift up and the moon's glow pulses, in a 6 s
+loop at 6 fps. The episode strip says おやすみ instead. Nothing moves when the
+panel falls asleep or wakes. The theme's `sleep` block sets this up (see
+[Creating themes](creating-themes.md)). Without its rendered frames the older
+sleep screen is used: AGENTS becomes **WHILE YOU WERE AWAY**, CPU/GPU becomes
+**NEXT UP** and NET/RAM a compact CPU, GPU and PC DRAW row.
+
+<p align="center">
+  <img src="screenshots/night-flight-sleep.webp" alt="Night Flight sleep screen, animated: she breathes, Z's drift up, the moon glows" width="300">
+</p>
 
 ## Characters
 
@@ -125,7 +133,7 @@ account's % left, with the mean in the middle.
 | `claude_week_left`, `claude_fable_left` | number | % left, 0-100 |
 | `claude_week_pace`, `claude_fable_pace` | number | % that would be left at an even pace (the tick) |
 | `claude_reset_in`, `codex_reset_in` | string | time to the next reset, e.g. `16h 4m` or `2d 3h` |
-| `claude_week_reset`, `claude_fable_reset` | string | reset time for NEXT UP on the sleep screen, e.g. `Tue 09:00` |
+| `claude_week_reset`, `claude_fable_reset` | string | reset time for NEXT UP on the older sleep screen, e.g. `Tue 09:00` |
 | `codex_session_left`, `codex_week_left` | number | the pool: mean % left over the accounts |
 | `codex_aN_session`, `codex_aN_week` (N = 1-4) | number | one account's % left; push only accounts that exist, each one is an arc |
 

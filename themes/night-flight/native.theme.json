@@ -16,7 +16,7 @@
   "canvas": {"width": 462, "height": 1920},
   "variants": {"default": "aviator", "options": {
     "aviator": {"label": "Aviator"},
-    "wanderer": {"label": "Wanderer", "background_sequence_path": "assets/variants/wanderer/background", "clips_manifest": "assets/variants/wanderer/clips/clips.json", "assets": {"idle-background": "assets/variants/wanderer/idle-background.jpg"}}
+    "wanderer": {"label": "Wanderer", "background_sequence_path": "assets/variants/wanderer/background", "sleep_sequence_path": "assets/variants/wanderer/sleep", "clips_manifest": "assets/variants/wanderer/clips/clips.json", "assets": {"idle-background": "assets/variants/wanderer/idle-background.jpg"}}
   }},
   "background_sequence": {"path": "assets/background", "pattern": "frame_%04d.jpg", "frames": 144, "fps": 24, "opacity": 1.0, "cache": "memory"},
   "clips": {
@@ -39,6 +39,7 @@
     "tracks": [{"clip": "talk", "while": {"provider": "external", "field": "talking"}}],
     "wake": {"clip": "wave", "min_idle_seconds": 600}
   },
+  "sleep": {"background_sequence": {"path": "assets/sleep", "frames": 36, "fps": 6}, "hide": ["next-episode-show", "next-episode"], "tint": {"dark": "#06070e", "light": "#bec4d6", "gamma": 1.1}},
   "performance": {"profile": "balanced", "target_fps": 1, "active_fps": 24, "idle_fps": 1, "idle_timeout_seconds": 20, "jpeg_quality": 80, "prefetch_frames": 1, "jpeg_encoder": "auto"},
   "assets": {
     "noto-black": {"type": "font", "path": "assets/fonts/NotoSans-Black.ttf"},

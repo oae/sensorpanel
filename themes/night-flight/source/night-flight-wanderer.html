@@ -14,6 +14,10 @@
                      the chips' marks and the reset mark, which the fonts have no
                      glyphs for, and the badges of the model rows, one per family
     ?layer=idle-bg   the idle (sleep) background, static
+    ?layer=sleep     the sleep loop: ?layer=bg at t below the portrait, the idle
+                     screen's sleeper and sleep strip above and below it, with
+                     a breath, rising Z's and the moon's glow. ?t=<seconds> as
+                     for bg; rendered at 6 fps and tinted grey.
 
   Elements carry data-l: live (drawn by the engine, removed) or the name of the
   sprite they are. Everything else is background.
@@ -212,9 +216,9 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <g id="actor" transform="translate(49.40 5.85) scale(0.87)"><g data-art="portrait"/></g>
 <rect width="462" height="630" fill="#4a52c8" style="mix-blend-mode:multiply" opacity=".62"/>
 <mask id="moonCut"><rect width="462" height="630" fill="#fff"/><circle cx="66" cy="262" r="31" fill="#000"/></mask>
-<circle cx="52" cy="274" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="274" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
+<circle id="moonHalo" cx="52" cy="274" r="50" fill="#fff3c4" opacity=".10"/><circle cx="52" cy="274" r="34" fill="#fff6d6" mask="url(#moonCut)"/>
 <g id="nightStars" fill="#fffbe6"/>
-<g transform="translate(36 -4)"><g class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g></g>
+<g transform="translate(36 -4)"><g id="zzz" class="jp" fill="#d9dcff" style="paint-order:stroke;stroke:#141236;stroke-width:6px"><text x="128" y="282" font-size="26" class="bold">z</text><text x="100" y="246" font-size="34" class="bold">z</text><text x="62" y="200" font-size="46" class="bold">Z</text></g></g>
 <!-- Clock -->
 <g data-l="live" transform="translate(18 105) skewX(-8)">
  <text font-size="108" class="bold" x="1" y="6" letter-spacing="-6" style="fill:#1d1b50">20:41</text>
@@ -500,7 +504,8 @@ const dummy=document.createElementNS('http://www.w3.org/2000/svg','g');
 const $=id=>document.getElementById(id)||dummy, ns='http://www.w3.org/2000/svg';
 function node(parent,kind,attrs){const n=document.createElementNS(ns,kind);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);parent.appendChild(n);return n}
 let seed=4663;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-if(idle){
+// The idle screen's sleeper and night sky. ?layer=sleep draws them again, from the same seed.
+function idleScene(){
  $('eyes').style.display='none';$('closed').style.opacity=1;
  $('visor').style.opacity=.38;$('arc').style.opacity=.16;$('core').style.opacity=.43;
  $('head').setAttribute('transform','translate(-3 6) rotate(-6 325 348)');
@@ -510,12 +515,15 @@ if(idle){
  $('drone').style.filter='brightness(.66)';
  const add=(g,n,ymax,big)=>{for(let i=0;i<n;i++)node($(g),'circle',{cx:rand()*462,cy:rand()*ymax,r:rand()*(big?1.8:1.2)+.4,opacity:.4+rand()*.6})};
  add('skyDust',90,330,false);add('nightStars',26,290,true);
+}
+if(idle){
+ idleScene();
 }else{
  for(let i=0;i<75;i++)node($('skyDust'),'circle',{cx:rand()*462,cy:rand()*267,r:rand()*1.6+.4,opacity:.25+rand()*.75});
   const embers=Array.from({length:30},(_,i)=>node($('embers'),'path',{d:i%4?'M-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0':'M-5 0Q0-4 5 0Q0 4-5 0',fill:i%3?'#fff7bf':'#ffe476'}));
  const tau=2*Math.PI, sin=Math.sin;
  const set=(id,v)=>$(id).setAttribute('transform',v);
- const fixed=params.get('t'), motion=matchMedia('(prefers-reduced-motion: reduce)');
+ const fixed=params.get('t')??(layer==='sleep'?'0':null), motion=matchMedia('(prefers-reduced-motion: reduce)');
  // Every term is periodic over 6 s, so frame 143 flows into frame 0.
  function frame(t){
   const a=t*tau/6, f=sin(a*2), w=sin(a*3+.5), drift=sin(a);
@@ -724,6 +732,12 @@ function gesture(id,i,last){
   mouth(...shapes[from].map((v,j)=>v+(shapes[to][j]-v)*p));return;
  }
  if(id==='blink'){lids([0,.53,1,1,.36,0][i]);return}
+ if(id==='breathe'){
+  // ?layer=sleep: one slow breath over the clip, on top of the sleeping pose.
+  const b=.5-.5*Math.cos(2*Math.PI*i/(last+1)), rise=`translate(0 ${-1.9*b})`;
+  shoulders(1.5*b);add(head,rise);add(braid,rise);
+  return;
+ }
  if(id==='glance'){
   const look=hold(1,5,24,29),turn=hold(3,13,23,last);
   gaze(9*look,-2*look);tilt(7*turn,2*turn,2.8*turn,-2*hold(6,15,25,last));brows(4*turn);
@@ -790,6 +804,57 @@ function gesture(id,i,last){
   tilt(8*sway,4*p+7*bob,4.5*sway,-4*p*sin(beat*i/2+.45));
   shoulders(3*p-5*bob,1.5*sway);lids(.48*p+.13*bob);brows(6*p);smile(p);
  }
+}
+</script>
+<script>
+// ?layer=sleep&t=<seconds>: the sleep loop, 6 s like ?layer=bg. Below the
+// portrait it is ?layer=bg at t, untouched, so the widgets drawn over the active
+// screen line up; above the banner and in the bottom strip it is the idle screen,
+// with one slow breath, Z's rising from the sleeper and the moon's glow pulsing.
+// scripts/render-night-flight renders it at 6 fps and tints it moonlight grey.
+if(layer==='sleep'){
+ // The active background moves into a shadow root, as it is, so that its paint
+ // servers and ids stay apart from the idle scene's (as the Wanderer's clips do).
+ const base=document.createElement('div');
+ root.before(base);
+ base.attachShadow({mode:'open'}).append(document.querySelector('style').cloneNode(true),root);
+ // Both cuts run inside shapes the two screens draw alike: the dark band under
+ // the portrait, above the banner's frame, and the violet line over the strip.
+ const cut="path('M0 0H462V508L0 524Z M0 1816L462 1791V1920H0Z')";
+ const {sin,cos,PI}=Math, tau=2*PI, ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+ function draw(t){
+  document.getElementById('sleep')?.remove();
+  document.body.append(document.getElementById('idle').content.cloneNode(true));
+  const svg=document.body.lastElementChild;
+  svg.id='sleep';
+  svg.style.cssText=`position:absolute;top:0;left:0;will-change:transform;clip-path:${cut}`;
+  const art=document.getElementById('art').content;
+  for(const slot of svg.querySelectorAll('[data-art]'))slot.replaceWith(art.getElementById(slot.dataset.art).cloneNode(true));
+  for(const el of [...svg.children])if(el.tagName!=='defs'&&(el.dataset.l||'bg')!=='bg')el.remove();
+  seed=4663;idleScene();
+  // One breath per loop, in over the first half and out over the second.
+  gesture('breathe',24*t,143);
+  // A soft glow round the moon brightens and dims once, a quarter loop after the breath.
+  const glow=.5-.5*cos(tau*t/6-PI/2);
+  const paint=node(svg.querySelector('defs'),'radialGradient',{id:'moonGlow'});
+  node(paint,'stop',{offset:.38,'stop-color':'#fff6d6','stop-opacity':.36});
+  node(paint,'stop',{offset:.7,'stop-color':'#fff3c4','stop-opacity':.1});
+  node(paint,'stop',{offset:1,'stop-color':'#fff3c4','stop-opacity':0});
+  $('moonHalo').before(node(svg,'circle',{cx:52,cy:274,r:86+10*glow,fill:'url(#moonGlow)',opacity:.25+.75*glow}));
+  // Three Z's, a third of a loop apart, rise from beside the face, grow and fade.
+  const zzz=$('zzz');
+  zzz.replaceChildren();
+  for(let k=0;k<3;k++){
+   const p=(t/6+k/3)%1;
+   const x=130-84*p+4*sin(tau*1.5*p), y=294-110*p, size=(20+30*p)/40;
+   const z=node(zzz,'text',{'font-size':40,class:'bold',opacity:ease(p/.16)*ease((1-p)/.38),
+    transform:`translate(${x} ${y}) rotate(${6*sin(tau*1.25*p)}) scale(${size})`});
+   z.textContent='Z';
+  }
+ }
+ const fixed=params.get('t');
+ if(fixed!==null)draw(Number(fixed)%6);
+ else{const epoch=performance.now();setInterval(()=>draw((performance.now()-epoch)/1000%6),1000/24)}
 }
 </script>
 </html>

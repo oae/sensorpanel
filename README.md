@@ -294,7 +294,7 @@ sensorpanel theme build [name]      # Build theme for production
 sensorpanel theme preview [name]    # Open a web theme's dist/ in the browser (mock data)
 sensorpanel theme snapshot-native [name] -o out.png  # Render a native theme to PNG with live sensor data
 sensorpanel theme snapshot-native [name] -o out.png --idle --external push.json --data data.json --time 2026-01-02T15:04:05Z --demo-history
-                                    # Idle layout, pushed data, canned sensor values, fixed clock, synthetic history
+                                    # Idle (sleep) screen, pushed data, canned sensor values, fixed clock, synthetic history
 sensorpanel theme snapshot-native [name] -o out.png --clip wave --clip-frame 24  # One frame of a clip; --talking for the talk track
 sensorpanel theme variant [theme] [name]  # List a theme's art variants, or choose one
 sensorpanel theme delete <name>     # Remove theme
@@ -333,9 +333,10 @@ made-up messages.
   bot's latest line and four status chips, all pushed by your own feeder.
 - **AI USAGE**: Claude and Codex usage rings with a pace tick and one arc per Codex
   account, total tok/s, and your top 5 models with a live sparkline each.
-- **AGENTS**: running agent threads with their status and subagent count.
-- **Sleep screen**: the same boxes, showing what happened while you were away and
-  what resets next.
+- **AGENTS**: running agent threads with their status and subagent count, then
+  the latest finished ones.
+- **Sleep screen**: the same dashboard in moonlight grey while she sleeps,
+  breathing, with drifting Z's and a glowing moon.
 
 [docs/night-flight.md](docs/night-flight.md) lists every value the theme reads,
 with a push example and how to render the art.
