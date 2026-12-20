@@ -4,7 +4,7 @@
 Reads themes/night-flight/source/night-flight.html and writes
 
   assets/background/frame_0000.jpg .. frame_0143.jpg   6 s loop at 24 fps, 462x1920
-  assets/sprites/bubble.png, alert.png                 cropped, with alpha
+  assets/sprites/<name>.png                            the page's window.NF_SPRITES, cropped, with alpha
   assets/idle-background.jpg                           the sleep-mode background
   assets/sprites.json                                  where each sprite sits on the canvas
   assets/clips/clips.json, <clip>/sheet_*.jpg, <clip>/tiles.gz
@@ -258,11 +258,18 @@ def render_frames(chrome, page, tmp, assets, quality, jobs):
 
 
 def render_sprites(chrome, page, tmp, assets):
+    """The marks in the page's window.NF_SPRITES, one PNG each; PNGs of other names go."""
     folder = assets / "sprites"
     folder.mkdir(parents=True, exist_ok=True)
     placement = {}
     browser = Chrome(chrome, page, tmp, transparent=True)
-    for name in ("bubble", "alert"):
+    browser.shot("sprites", "layer=bg&t=0")
+    names = browser.value("window.NF_SPRITES || null")
+    if not names or any(not isinstance(n, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,31}", n) for n in names):
+        sys.exit("the page needs window.NF_SPRITES, a list of sprite names")
+    if len(set(names)) != len(names):
+        sys.exit("NF_SPRITES: a name is repeated")
+    for name in names:
         img = browser.shot("sprite-" + name, f"layer={name}").convert("RGBA")
         box = img.getchannel("A").point(lambda a: 255 if a > 0 else 0).getbbox()
         if box is None:
@@ -270,6 +277,9 @@ def render_sprites(chrome, page, tmp, assets):
         img.crop(box).save(folder / (name + ".png"), optimize=True)
         placement[name] = {"x": box[0], "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]}
     browser.close()
+    for old in folder.glob("*.png"):
+        if old.stem not in placement:
+            old.unlink()
     (assets / "sprites.json").write_text(json.dumps(placement, indent=2) + "\n")
     print("sprite placement:", json.dumps(placement))
     return sum(p.stat().st_size for p in folder.glob("*.png"))

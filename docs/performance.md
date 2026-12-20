@@ -82,9 +82,9 @@ keeps that cheap:
 | Playing | CPU, one core |
 |---|---:|
 | Nothing | 0.59% |
-| The talk track (48x48 px), all the time | 0.63% |
-| Night Flight's own triggers (a clip 12% of the time) | 0.89% |
-| Large gestures (up to 462x496 px) 58% of the time | 2.63% |
+| The talk track (48x48 px), all the time | 0.64% |
+| Night Flight's own triggers (a clip 13% of the time) | 0.95% |
+| Large gestures (up to 462x496 px) 59% of the time | 2.59% |
 
 A frame that needs several new sheets at once takes longer: 10 ms at most in
 Night Flight, where a frame lasts 42 ms.

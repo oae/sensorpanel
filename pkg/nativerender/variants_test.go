@@ -291,7 +291,20 @@ func TestNightFlightVariants(t *testing.T) {
 			t.Errorf("wanderer file missing: %v", err)
 		}
 	}
-	if wanderer.Assets["sprite-bubble"] != base.Assets["sprite-bubble"] || wanderer.Assets["sprite-alert"] != base.Assets["sprite-alert"] {
-		t.Error("sprites are not shared")
+	sprites := 0
+	for id, asset := range base.Assets {
+		if !strings.HasPrefix(id, "sprite-") {
+			continue
+		}
+		sprites++
+		if wanderer.Assets[id] != asset {
+			t.Errorf("%s is not shared", id)
+		}
+		if _, err := os.Stat(filepath.Join(dir, asset.Path)); err != nil {
+			t.Errorf("sprite missing: %v", err)
+		}
+	}
+	if sprites == 0 {
+		t.Error("the theme has no sprites")
 	}
 }

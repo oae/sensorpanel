@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ func frameCacheData(rng *rand.Rand, step int) map[string]interface{} {
 	if step/7%2 == 1 {
 		waiting = 2
 	}
+	onOff, chips := []string{"on", "off"}, []string{"ok", "warn", "off", "zz", "busy"}
+	state := []string{"ok", "working", "needs_you", "problem"}[step/4%4]
 	external := map[string]interface{}{
 		"office_temp": 20 + float64(rng.Intn(60))/10, "pc_power_w": float64(150 + rng.Intn(300)),
 		"claude_5h_pct": float64(step % 100), "claude_week_pct": 11.0, "claude_5h_reset": "21:10",
@@ -38,6 +41,19 @@ func frameCacheData(rng *rand.Rand, step int) map[string]interface{} {
 		"event1_time": "20:11", "event1_text": "Agent finished", "event1_detail": fmt.Sprintf("Job %d", step/6),
 		"event2_time": "19:02", "event2_text": "Game started", "event2_detail": "Something",
 		"next_episode": "Thu 03:00", "next_episode_show": "A Show",
+		// The limits, token rates and banner of Night Flight: rings and charts
+		// that move every step, a state that swaps its pill and chips.
+		"claude_reset_in": "16h 4m", "codex_reset_in": "4h 10m",
+		"codex_session_left": float64(100 - step%30), "codex_week_left": 99.0,
+		"codex_a1_session": float64(100 - step%90), "codex_a2_session": 100.0, "codex_a3_session": 100.0,
+		"codex_a1_week": 98.0, "codex_a2_week": 100.0, "codex_a3_week": float64(step % 101),
+		"tok_total": float64(rng.Intn(900)), "tok_opus": float64(rng.Intn(400)), "tok_fable": float64(rng.Intn(300)),
+		"tok_sonnet": 0.0, "tok_gpt": float64(rng.Intn(200)),
+		"tok_opus_on": "on", "tok_fable_on": "on", "tok_sonnet_on": onOff[step/6%2], "tok_gpt_on": onOff[step/9%2],
+		"today_opus": "1.5M today", "today_fable": fmt.Sprintf("%dK today", step), "today_sonnet": "6.1K today", "today_gpt": "8.0M today",
+		"banner_state": state, "banner_pill": strings.ToUpper(state), "banner_when": "09:00",
+		"banner_line1": fmt.Sprintf("Line %d of the banner.", step/4), "banner_line2": "Six of six jobs, 651 GB.",
+		"chip_ha": "ok", "chip_servarr": chips[step/3%len(chips)], "chip_backups": "busy", "chip_saber": "zz",
 	}
 	return map[string]interface{}{
 		"cpu":        map[string]interface{}{"name": "CPU", "load": float64(rng.Intn(100)), "temperature": float64(40 + rng.Intn(40)), "frequency": 4800.0, "fan_speed": 1200.0},
