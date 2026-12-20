@@ -25,6 +25,7 @@ func frameCacheData(rng *rand.Rand, step int) map[string]interface{} {
 		waiting = 2
 	}
 	onOff, chips := []string{"on", "off"}, []string{"ok", "warn", "off", "zz", "busy"}
+	families := []string{"fable", "haiku", "gpt", "other"}
 	state := []string{"ok", "working", "needs_you", "problem"}[step/4%4]
 	external := map[string]interface{}{
 		"office_temp": 20 + float64(rng.Intn(60))/10, "pc_power_w": float64(150 + rng.Intn(300)),
@@ -47,10 +48,12 @@ func frameCacheData(rng *rand.Rand, step int) map[string]interface{} {
 		"codex_session_left": float64(100 - step%30), "codex_week_left": 99.0,
 		"codex_a1_session": float64(100 - step%90), "codex_a2_session": 100.0, "codex_a3_session": 100.0,
 		"codex_a1_week": 98.0, "codex_a2_week": 100.0, "codex_a3_week": float64(step % 101),
-		"tok_total": float64(rng.Intn(900)), "tok_opus": float64(rng.Intn(400)), "tok_fable": float64(rng.Intn(300)),
-		"tok_sonnet": 0.0, "tok_gpt": float64(rng.Intn(200)),
-		"tok_opus_on": "on", "tok_fable_on": "on", "tok_sonnet_on": onOff[step/6%2], "tok_gpt_on": onOff[step/9%2],
-		"today_opus": "1.5M today", "today_fable": fmt.Sprintf("%dK today", step), "today_sonnet": "6.1K today", "today_gpt": "8.0M today",
+		"tok_total": float64(rng.Intn(900)), "model_count": 4.0,
+		"m1_name": "claude-opus-5-5", "m1_family": "opus", "m1_rate": float64(rng.Intn(400)), "m1_on": "on", "m1_today": "1.5M today",
+		"m2_name": "model-" + families[step/5%len(families)], "m2_family": families[step/5%len(families)],
+		"m2_rate": float64(rng.Intn(300)), "m2_on": "on", "m2_today": fmt.Sprintf("%dK today", step),
+		"m3_name": "claude-sonnet-5-5", "m3_family": "sonnet", "m3_rate": 0.0, "m3_on": onOff[step/6%2], "m3_today": "6.1K today",
+		"m4_name": "deepseek-v4.1-flash", "m4_family": "other", "m4_rate": float64(rng.Intn(200)), "m4_on": onOff[step/9%2], "m4_today": "8.0M today",
 		"banner_state": state, "banner_pill": strings.ToUpper(state), "banner_when": "09:00",
 		"banner_line1": fmt.Sprintf("Line %d of the banner.", step/4), "banner_line2": "Six of six jobs, 651 GB.",
 		"chip_ha": "ok", "chip_servarr": chips[step/3%len(chips)], "chip_backups": "busy", "chip_saber": "zz",

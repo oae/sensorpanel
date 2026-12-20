@@ -55,8 +55,44 @@
   },
   "reset": {
     "x": 143,
-    "y": 810,
+    "y": 806,
     "width": 14,
     "height": 14
+  },
+  "badge-opus": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
+  },
+  "badge-fable": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
+  },
+  "badge-sonnet": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
+  },
+  "badge-haiku": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
+  },
+  "badge-gpt": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
+  },
+  "badge-other": {
+    "x": 19,
+    "y": 944,
+    "width": 30,
+    "height": 30
   }
 }

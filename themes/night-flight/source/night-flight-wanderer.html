@@ -12,7 +12,7 @@
      &clip=id&ct=s    optional active portrait gesture, ct in seconds
     ?layer=<sprite>  one of window.NF_SPRITES (transparent): the banner's state pills,
                      the chips' marks and the reset mark, which the fonts have no
-                     glyphs for
+                     glyphs for, and the badges of the model rows, one per family
     ?layer=idle-bg   the idle (sleep) background, static
 
   Elements carry data-l: live (drawn by the engine, removed) or the name of the
@@ -112,19 +112,21 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 <g data-l="chip-off" transform="translate(63 698.0) scale(1.28)"><path class="line" color="#ff5f5f" stroke-width="2.3" d="M-4 -4l8 8M4 -4l-8 8"/></g>
 <g data-l="chip-zz" transform="translate(63 698.0) scale(1.28)"><path class="line" color="#b4b6e9" stroke-width="2.1" d="M-3.6 -3.8H3.6L-3.6 4.2H3.6"/></g>
 <g data-l="chip-busy" transform="translate(63 698.0) scale(1.28)" fill="#ffd166"><circle r="4.6" fill="none" stroke="#ffd166" stroke-width="1.8"/><path d="M0 -4.6A4.6 4.6 0 0 0 0 4.6Z"/></g>
-<g data-l="reset" transform="translate(150 817.5)"><path class="line" color="#b5beec" stroke-width="1.9" d="M4.54 -1.22A4.7 4.7 0 1 1 1.22 -4.54"/><path fill="#b5beec" d="M4.6 -3.6L1.8 -7.2L.4 -2Z"/></g>
-<!-- AI usage: the tab, the group names, the rings' captions and the fixed parts of the model rows -->
+<g data-l="reset" transform="translate(150 813.5)"><path class="line" color="#b5beec" stroke-width="1.9" d="M4.54 -1.22A4.7 4.7 0 1 1 1.22 -4.54"/><path fill="#b5beec" d="M4.6 -3.6L1.8 -7.2L.4 -2Z"/></g>
+<g data-l="badge-opus"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#ff8461"/><text x="34" y="964.4" text-anchor="middle" font-size="15" class="bold ink">O</text></g>
+<g data-l="badge-fable"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#c9a8ff"/><text x="34" y="964.4" text-anchor="middle" font-size="15" class="bold ink">F</text></g>
+<g data-l="badge-sonnet"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#ffd166"/><text x="34" y="964.4" text-anchor="middle" font-size="15" class="bold ink">S</text></g>
+<g data-l="badge-haiku"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#8fd3ff"/><text x="34" y="964.4" text-anchor="middle" font-size="15" class="bold ink">H</text></g>
+<g data-l="badge-gpt"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#6dfdec"/><text x="34" y="964.4" text-anchor="middle" font-size="15" class="bold ink">G</text></g>
+<g data-l="badge-other"><circle cx="34" cy="959.0" r="15" fill="#11162f"/><circle cx="34" cy="959.0" r="12" fill="#b5beec"/></g>
+<!-- AI usage: the tab, the group names, the rings' captions. The engine writes the model rows. -->
 <g transform="translate(0 751)">
  <path fill="#b7b5ff" d="M0 2H172L155 41H0Z"/><path fill="#7974d7" d="M178 2h8l-17 39h-8zM192 2h5l-17 39h-5z"/>
  <text x="21" y="31" class="label ink">AI USAGE</text><path d="M215 21H322" stroke="#494b78" stroke-width="2"/>
 </g>
-<text x="22" y="823" font-size="18" class="bold" style="fill:#b4b6e9">CLAUDE</text><text x="244" y="823" font-size="18" class="bold" style="fill:#6dfdec">CODEX</text>
-<text x="66" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text><text x="177" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">FABLE</text><text x="288" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">SESSION</text><text x="399" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text>
-<path fill="#2d3156" d="M22 939H441V941H22Z"/>
-<circle cx="34" cy="968" r="15" fill="#11162f"/><circle cx="34" cy="968" r="12" fill="#ff8461"/><text x="34" y="973.4" text-anchor="middle" font-size="15" class="bold ink">O</text><text x="56" y="967" font-size="20" class="bold">OPUS</text><text x="441" y="991" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1019" r="15" fill="#11162f"/><circle cx="34" cy="1019" r="12" fill="#c9a8ff"/><text x="34" y="1024.4" text-anchor="middle" font-size="15" class="bold ink">F</text><text x="56" y="1018" font-size="20" class="bold">FABLE</text><text x="441" y="1042" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1070" r="15" fill="#11162f"/><circle cx="34" cy="1070" r="12" fill="#ffd166"/><text x="34" y="1075.4" text-anchor="middle" font-size="15" class="bold ink">S</text><text x="56" y="1069" font-size="20" class="bold">SONNET</text><text x="441" y="1093" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1121" r="15" fill="#11162f"/><circle cx="34" cy="1121" r="12" fill="#6dfdec"/><text x="34" y="1126.4" text-anchor="middle" font-size="15" class="bold ink">G</text><text x="56" y="1120" font-size="20" class="bold">GPT</text><text x="441" y="1144" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<text x="22" y="819" font-size="18" class="bold" style="fill:#b4b6e9">CLAUDE</text><text x="244" y="819" font-size="18" class="bold" style="fill:#6dfdec">CODEX</text>
+<text x="66" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text><text x="177" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">FABLE</text><text x="288" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">SESSION</text><text x="399" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text>
+<path fill="#2d3156" d="M22 933H441V935H22Z"/>
 <path fill="#2d3156" d="M0 1160H462V1162H0Z"/>
 <!-- Agents -->
 <g transform="translate(0 1167)">
@@ -241,13 +243,9 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
  <path fill="#b7b5ff" d="M0 2H172L155 41H0Z"/><path fill="#7974d7" d="M178 2h8l-17 39h-8zM192 2h5l-17 39h-5z"/>
  <text x="21" y="31" class="label ink">AI USAGE</text><path d="M215 21H322" stroke="#494b78" stroke-width="2"/>
 </g>
-<text x="22" y="823" font-size="18" class="bold" style="fill:#b4b6e9">CLAUDE</text><text x="244" y="823" font-size="18" class="bold" style="fill:#6dfdec">CODEX</text>
-<text x="66" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text><text x="177" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">FABLE</text><text x="288" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">SESSION</text><text x="399" y="929" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text>
-<path fill="#2d3156" d="M22 939H441V941H22Z"/>
-<circle cx="34" cy="968" r="15" fill="#11162f"/><circle cx="34" cy="968" r="12" fill="#ff8461"/><text x="34" y="973.4" text-anchor="middle" font-size="15" class="bold ink">O</text><text x="56" y="967" font-size="20" class="bold">OPUS</text><text x="441" y="991" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1019" r="15" fill="#11162f"/><circle cx="34" cy="1019" r="12" fill="#c9a8ff"/><text x="34" y="1024.4" text-anchor="middle" font-size="15" class="bold ink">F</text><text x="56" y="1018" font-size="20" class="bold">FABLE</text><text x="441" y="1042" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1070" r="15" fill="#11162f"/><circle cx="34" cy="1070" r="12" fill="#ffd166"/><text x="34" y="1075.4" text-anchor="middle" font-size="15" class="bold ink">S</text><text x="56" y="1069" font-size="20" class="bold">SONNET</text><text x="441" y="1093" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
-<circle cx="34" cy="1121" r="15" fill="#11162f"/><circle cx="34" cy="1121" r="12" fill="#6dfdec"/><text x="34" y="1126.4" text-anchor="middle" font-size="15" class="bold ink">G</text><text x="56" y="1120" font-size="20" class="bold">GPT</text><text x="441" y="1144" text-anchor="end" font-size="14" class="mono muted">tok/s</text>
+<text x="22" y="819" font-size="18" class="bold" style="fill:#b4b6e9">CLAUDE</text><text x="244" y="819" font-size="18" class="bold" style="fill:#6dfdec">CODEX</text>
+<text x="66" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text><text x="177" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">FABLE</text><text x="288" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">SESSION</text><text x="399" y="923" text-anchor="middle" font-size="13" letter-spacing=".5" class="mono muted">WEEK</text>
+<path fill="#2d3156" d="M22 933H441V935H22Z"/>
 <path fill="#2d3156" d="M0 1160H462V1162H0Z"/>
 <!-- While you were away, in the agents' box -->
 <g transform="translate(0 1167)">
@@ -485,7 +483,7 @@ text{font-family:'Noto Sans';font-weight:750;fill:#fff9ec;font-variant-numeric:t
 const params=new URLSearchParams(location.search);
 const layer=params.get('layer')||'bg';
 const idle=layer.startsWith('idle');
-window.NF_SPRITES=['pill-ok','pill-working','pill-needs_you','pill-problem','chip-ok','chip-warn','chip-off','chip-zz','chip-busy','reset'];
+window.NF_SPRITES=['pill-ok','pill-working','pill-needs_you','pill-problem','chip-ok','chip-warn','chip-off','chip-zz','chip-busy','reset','badge-opus','badge-fable','badge-sonnet','badge-haiku','badge-gpt','badge-other'];
 const sprite=window.NF_SPRITES.includes(layer)?layer:null;
 document.body.appendChild(document.getElementById(idle?'idle':'active').content.cloneNode(true));
 const root=document.querySelector('svg');
