@@ -208,8 +208,10 @@ func TestRingMatchesUncachedDrawingInBothBlendModes(t *testing.T) {
 func TestRingValidationAndSignature(t *testing.T) {
 	segment := Binding{Provider: "external", Field: "a1"}
 	for name, mutate := range map[string]func(*Theme){
-		"segments on a bar":  func(th *Theme) { th.Widgets[0].Type = "bar" },
-		"five segments":      func(th *Theme) { th.Widgets[0].SegmentBindings = []Binding{segment, segment, segment, segment, segment} },
+		"segments on a bar": func(th *Theme) { th.Widgets[0].Type = "bar" },
+		"five segments": func(th *Theme) {
+			th.Widgets[0].SegmentBindings = []Binding{segment, segment, segment, segment, segment}
+		},
 		"bad segment":        func(th *Theme) { th.Widgets[0].SegmentBindings = []Binding{{Provider: "external"}} },
 		"ring_width too big": func(th *Theme) { th.Widgets[0].Style.RingWidth = 500 },
 	} {
