@@ -81,6 +81,7 @@ type Renderer struct {
 	scaleGroups    map[string][]Widget // chart widgets by style.scale_group
 	chart          chartScratch
 	coverColumns   []int32 // scratch of drawImageCover
+	ringPictures   map[ringKey]*image.NRGBA
 	signatureTerms []signatureTerm
 
 	clips *clipSet // nil without a clip manifest

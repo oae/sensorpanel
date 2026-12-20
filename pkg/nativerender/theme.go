@@ -50,8 +50,9 @@ type Theme struct {
 	Variants *Variants `json:"variants,omitempty"`
 }
 
-// Group shows its widgets while VisibleIf is truthy. A binding is truthy when
-// it resolves to a non-zero number, true, or a non-empty string.
+// Group shows its widgets while VisibleIf holds. A binding holds when it
+// resolves to a non-zero number, true, or a non-empty string; one with Equals
+// holds when its value, as text, is exactly that.
 type Group struct {
 	VisibleIf *Binding `json:"visible_if,omitempty"`
 }
@@ -102,6 +103,13 @@ type Binding struct {
 	Uppercase      bool      `json:"uppercase,omitempty"`
 	FallbackOnZero bool      `json:"fallback_on_zero,omitempty"`
 	Fallbacks      []Binding `json:"fallbacks,omitempty"`
+	// Equals turns a condition (visible_if, a clip track's while) from "the
+	// value is truthy" into "the value, as text, is exactly this": a string as
+	// it is, a boolean as "true" or "false", a number in its shortest form.
+	Equals string `json:"equals,omitempty"`
+	// Missing is what text and value widgets show while the binding has no
+	// value, instead of "--". An empty string shows nothing.
+	Missing *string `json:"missing,omitempty"`
 }
 
 // WidgetStyle contains renderer-independent visual properties.
@@ -128,6 +136,11 @@ type WidgetStyle struct {
 	MarkerColor    string `json:"marker_color,omitempty"`
 	MarkerWidth    int    `json:"marker_width,omitempty"`
 	MarkerOverhang int    `json:"marker_overhang,omitempty"`
+	// Rings: RingWidth is the thickness of the stroke (default 8) and Radius
+	// the radius of its middle (default: the largest that fits the rect).
+	// SegmentGap separates the arcs of a ring with segment_bindings, in pixels
+	// along the ring (default 6). The marker fields draw the tick.
+	RingWidth int `json:"ring_width,omitempty"`
 
 	// Text: a drop shadow offset by ShadowDX/ShadowDY and an outline of
 	// StrokeWidth pixels.
@@ -161,27 +174,30 @@ type WidgetStyle struct {
 
 // Widget is one layer on a V2 freeform canvas.
 type Widget struct {
-	ID             string             `json:"id"`
-	Type           string             `json:"type"`
-	Rect           Rect               `json:"rect"`
-	ZIndex         int                `json:"z_index,omitempty"`
-	Rotation       int                `json:"rotation,omitempty"`
-	Opacity        float64            `json:"opacity,omitempty"`
-	Visible        *bool              `json:"visible,omitempty"`
-	Group          string             `json:"group,omitempty"`
-	VisibleIf      *Binding           `json:"visible_if,omitempty"`
-	Locked         bool               `json:"locked,omitempty"`
-	Text           string             `json:"text,omitempty"`
-	Uppercase      bool               `json:"uppercase,omitempty"`
-	MaxLength      int                `json:"max_length,omitempty"`
-	Asset          string             `json:"asset,omitempty"`
-	Binding        *Binding           `json:"binding,omitempty"`
-	Bindings       map[string]Binding `json:"bindings,omitempty"`
-	MaxBinding     *Binding           `json:"max_binding,omitempty"`
-	MarkerBinding  *Binding           `json:"marker_binding,omitempty"`
-	Series         []Binding          `json:"series,omitempty"`
-	HistorySeconds int                `json:"history_seconds,omitempty"`
-	Style          WidgetStyle        `json:"style,omitempty"`
+	ID            string             `json:"id"`
+	Type          string             `json:"type"`
+	Rect          Rect               `json:"rect"`
+	ZIndex        int                `json:"z_index,omitempty"`
+	Rotation      int                `json:"rotation,omitempty"`
+	Opacity       float64            `json:"opacity,omitempty"`
+	Visible       *bool              `json:"visible,omitempty"`
+	Group         string             `json:"group,omitempty"`
+	VisibleIf     *Binding           `json:"visible_if,omitempty"`
+	Locked        bool               `json:"locked,omitempty"`
+	Text          string             `json:"text,omitempty"`
+	Uppercase     bool               `json:"uppercase,omitempty"`
+	MaxLength     int                `json:"max_length,omitempty"`
+	Asset         string             `json:"asset,omitempty"`
+	Binding       *Binding           `json:"binding,omitempty"`
+	Bindings      map[string]Binding `json:"bindings,omitempty"`
+	MaxBinding    *Binding           `json:"max_binding,omitempty"`
+	MarkerBinding *Binding           `json:"marker_binding,omitempty"`
+	// SegmentBindings cuts a ring into equal arcs, one per binding that has a
+	// value, each filled to its own percentage.
+	SegmentBindings []Binding   `json:"segment_bindings,omitempty"`
+	Series          []Binding   `json:"series,omitempty"`
+	HistorySeconds  int         `json:"history_seconds,omitempty"`
+	Style           WidgetStyle `json:"style,omitempty"`
 }
 
 // Performance controls the native renderer's resource budget. Themes may
@@ -419,7 +435,7 @@ func (t *Theme) validateWidgets(widgets []Widget, label string) error {
 			return fmt.Errorf("widget %q rotation must be 0, 90, 180, or 270", widget.ID)
 		}
 		switch widget.Type {
-		case "text", "value", "clock", "bar", "gauge", "line", "area", "sparkline", "panel", "image":
+		case "text", "value", "clock", "bar", "gauge", "ring", "line", "area", "sparkline", "panel", "image":
 		default:
 			return fmt.Errorf("widget %q has unsupported type %q", widget.ID, widget.Type)
 		}
@@ -434,11 +450,24 @@ func (t *Theme) validateWidgets(widgets []Widget, label string) error {
 			}
 		}
 		if widget.MarkerBinding != nil {
-			if widget.Type != "bar" {
-				return fmt.Errorf("widget %q: marker_binding is only for bars", widget.ID)
+			if widget.Type != "bar" && widget.Type != "ring" {
+				return fmt.Errorf("widget %q: marker_binding is only for bars and rings", widget.ID)
 			}
 			if err := validateBinding(*widget.MarkerBinding); err != nil {
 				return fmt.Errorf("widget %q marker: %w", widget.ID, err)
+			}
+		}
+		if len(widget.SegmentBindings) > 0 {
+			if widget.Type != "ring" {
+				return fmt.Errorf("widget %q: segment_bindings is only for rings", widget.ID)
+			}
+			if len(widget.SegmentBindings) > maxRingSegments {
+				return fmt.Errorf("widget %q: a ring takes at most %d segment_bindings", widget.ID, maxRingSegments)
+			}
+			for _, binding := range widget.SegmentBindings {
+				if err := validateBinding(binding); err != nil {
+					return fmt.Errorf("widget %q segment: %w", widget.ID, err)
+				}
 			}
 		}
 		for name, binding := range widget.Bindings {
@@ -496,6 +525,9 @@ func validateStyle(widget Widget) error {
 	}
 	if style.MarkerOverhang < 0 || style.MarkerOverhang > 64 {
 		return fmt.Errorf("widget %q marker_overhang must be 0-64", widget.ID)
+	}
+	if style.RingWidth < 0 || style.RingWidth > maxRingWidth {
+		return fmt.Errorf("widget %q ring_width must be 0-%d", widget.ID, maxRingWidth)
 	}
 	if style.SmoothSeconds < 0 || style.SmoothSeconds > MaxHistorySeconds || math.IsNaN(style.SmoothSeconds) {
 		return fmt.Errorf("widget %q smooth_seconds must be 0-%d", widget.ID, MaxHistorySeconds)

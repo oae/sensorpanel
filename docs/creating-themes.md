@@ -129,8 +129,8 @@ busiest one, or `item_key`/`item_value` (for example `"item_key": "mount",
 "item_value": "/home"`) to pick one. Use a `fallbacks` list to try another
 provider, such as `amd_gpu` after `nvidia_gpu`.
 
-Schema V2 widget types are `text`, `value`, `clock`, `bar`, `gauge`, `line`,
-`area`, `sparkline`, `panel`, and `image`. Every widget has an exact pixel
+Schema V2 widget types are `text`, `value`, `clock`, `bar`, `gauge`, `ring`,
+`line`, `area`, `sparkline`, `panel`, and `image`. Every widget has an exact pixel
 rectangle and may specify `z_index`, `rotation` (0/90/180/270), `opacity`,
 `visible`, and `locked`. Numeric bindings support provider/field selection,
 fallback bindings, best-item or explicit array item selection, dynamic maximum
@@ -186,6 +186,19 @@ warning until frames are added.
 
 - `visible_if`: a binding on any widget; the widget draws only when the value
   is truthy (non-zero number, `true`, or a non-empty string).
+  With `"equals": "<text>"` in the binding the condition is instead that the
+  value, as text, is exactly that: a string as it is (case matters), a boolean
+  as `true` or `false`, a number in its shortest form (`3`, `2.5`). A value
+  that is missing matches nothing. Use it to pick one of several widgets by a
+  state:
+
+  ```json
+  {"id": "pill-ok", "type": "image", "asset": "pill-ok", "rect": {"x": 350, "y": 612, "width": 95, "height": 27},
+   "visible_if": {"provider": "external", "field": "banner_state", "equals": "ok"}}
+  ```
+
+  `equals` works wherever a condition is read: a widget's or a group's
+  `visible_if` and a clip track's `while`.
 - `groups`: `{ "name": { "visible_if": <binding> } }` at theme level; a widget
   with `"group": "name"` follows its group's condition. A group needs
   `visible_if`; an unknown group name is a validation error.
@@ -374,6 +387,48 @@ sensorpanel theme snapshot-native night-flight --talking --clip-frame 30
   row of spikes; an auto-scaled chart then scales to the smoothed line.
 - `value` widgets show string bindings as text; `format` may use `{value}` or
   `%s` for strings. An empty string draws nothing.
+- A `text` or `value` widget whose binding has no value shows `--`. A binding's
+  `missing` replaces that text: `"missing": ""` draws nothing until the value
+  arrives, so a section fed by a program that is not running stays clean. A
+  value that is there is always shown, zero included.
+
+### Rings
+
+A `ring` is a circular track with an arc filled clockwise from 12 o'clock,
+centred in the widget's rect. What a ring shows in its middle is up to other
+widgets (a `text` over it).
+
+```json
+{"id": "week", "type": "ring", "rect": {"x": 25, "y": 832, "width": 82, "height": 82},
+ "binding": {"provider": "external", "field": "claude_week_left", "min": 0, "max": 100, "clamp": true},
+ "marker_binding": {"provider": "external", "field": "claude_week_pace"},
+ "style": {"color": "#b4b6e9", "track_color": "#343c62", "ring_width": 8, "radius": 34,
+           "marker_color": "#fff9ec", "marker_width": 3, "marker_overhang": 3}}
+```
+
+- `binding`: how much of the ring is filled, as a share of the binding's
+  `min`-`max` (0-100 without them). The filled arc has round ends. Without a
+  value only the track is drawn.
+- `style.color` and `style.track_color` are the fill and the track.
+  `style.ring_width` is the thickness of the stroke (pixels, 0-64, default 8)
+  and `style.radius` the radius of its middle (default: the largest ring that
+  fits the rect, tick included). A ring is cut off at its rect.
+- `marker_binding`: a tick across the stroke at that value, drawn last, for a
+  target or an even-pace position. It uses the bar's marker style:
+  `marker_color`, `marker_width` and `marker_overhang` (how far the tick
+  reaches past the stroke on both sides). A marker without a value is not
+  drawn.
+- `segment_bindings`: up to four bindings that cut the ring into equal arcs,
+  in order from 12 o'clock, each with its own track and filled to its own
+  share, with straight ends. Only bindings that have a value take part, so one
+  list serves one to four accounts: three values give three arcs of a third
+  each. `style.segment_gap` is the space between two arcs in pixels along the
+  ring (default 6). With `segment_bindings` the main `binding` draws nothing;
+  bind it in a `text` widget for the number in the middle.
+
+A ring is antialiased and drawn once per state: the picture is kept until one
+of its values changes (percentages are rounded to a quarter), so a frame only
+copies it.
 
 ### External data and activity
 

@@ -96,6 +96,7 @@ func (r *Renderer) invalidateV2Caches() {
 	r.v2Layers = [2]*image.RGBA{}
 	r.idleScene.v2Layers = [2]*image.RGBA{}
 	r.staticBackground = nil
+	clear(r.ringPictures)
 }
 
 // v2Scene is one widget list prepared for drawing: sorted by z index, and
@@ -166,12 +167,17 @@ func (r *Renderer) widgetShown(widget Widget, data map[string]interface{}) bool 
 	return widget.VisibleIf == nil || bindingTruthy(data, *widget.VisibleIf)
 }
 
-// bindingTruthy reports whether a binding resolves to a non-zero number, true,
-// or a non-empty string. An unresolved binding is false.
+// bindingTruthy reports whether a condition holds: the binding resolves to a
+// non-zero number, true, or a non-empty string or, when it has equals, to
+// exactly that text. An unresolved binding is false either way.
 func bindingTruthy(data map[string]interface{}, binding Binding) bool {
 	raw, ok := resolveBinding(data, binding)
 	if !ok {
 		return false
+	}
+	if binding.Equals != "" {
+		text, ok := conditionText(raw)
+		return ok && text == binding.Equals
 	}
 	switch value := raw.(type) {
 	case nil:
@@ -197,6 +203,24 @@ func bindingTruthy(data map[string]interface{}, binding Binding) bool {
 	}
 	number = number*scale + binding.Offset
 	return number != 0 && !math.IsNaN(number)
+}
+
+// conditionText is a value as equals compares it: a string as it is, a
+// boolean as "true" or "false", a number in its shortest form (3, 2.5).
+// Lists, maps and nil have no text.
+func conditionText(raw interface{}) (string, bool) {
+	switch value := raw.(type) {
+	case nil, []interface{}, []map[string]interface{}, map[string]interface{}:
+		return "", false
+	case string:
+		return value, true
+	case bool:
+		return strconv.FormatBool(value), true
+	}
+	if number, ok := numericValue(raw); ok {
+		return strconv.FormatFloat(number, 'f', -1, 64), true
+	}
+	return fmt.Sprint(raw), true
 }
 
 func overlapsAny(rect image.Rectangle, others []image.Rectangle) bool {
@@ -395,6 +419,10 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 		// reading is missing, and may use series without a binding.
 		r.drawV2Chart(img, rect, widget, data, now, fg)
 		return
+	case "ring":
+		// A ring without a value is its empty track.
+		r.drawV2Ring(img, rect, widget, data, fg, track, opacity)
+		return
 	}
 
 	binding := derefBinding(widget.Binding)
@@ -402,8 +430,9 @@ func (r *Renderer) drawV2Widget(img *image.RGBA, data map[string]interface{}, no
 	if !ok {
 		if widget.Type == "value" {
 			// A binding to text (a pushed string, a name) is shown as it is;
-			// "--" stands for a reading that is missing.
-			text := "--"
+			// "--", or the binding's own text, stands for a reading that is
+			// missing.
+			text := missingText(binding)
 			if raw, found := resolveBinding(data, binding); found {
 				if _, isText := raw.(string); isText {
 					text = transformWidgetText(formatResolvedBinding(raw, binding), widget)
@@ -1320,17 +1349,25 @@ func (r *Renderer) widgetText(widget Widget, data map[string]interface{}) string
 		if raw, ok := resolveBinding(data, *widget.Binding); ok {
 			value = formatResolvedBinding(raw, *widget.Binding)
 		} else {
-			value = "--"
+			value = missingText(*widget.Binding)
 		}
 	}
 	for name, binding := range widget.Bindings {
-		replacement := "--"
+		replacement := missingText(binding)
 		if raw, ok := resolveBinding(data, binding); ok {
 			replacement = formatResolvedBinding(raw, binding)
 		}
 		value = strings.ReplaceAll(value, "{"+name+"}", replacement)
 	}
 	return transformWidgetText(value, widget)
+}
+
+// missingText is what stands for a binding without a value.
+func missingText(binding Binding) string {
+	if binding.Missing != nil {
+		return *binding.Missing
+	}
+	return "--"
 }
 
 func transformWidgetText(value string, widget Widget) string {
@@ -1487,7 +1524,7 @@ func (r *Renderer) drawImageCover(dst *image.RGBA, rect image.Rectangle, src *im
 }
 
 // signatureTerm is one value the V2 view signature watches: the resolved
-// value of a binding, or, for visibility conditions, whether it is truthy.
+// value of a binding, or, for visibility conditions, whether it holds.
 type signatureTerm struct {
 	label   string
 	binding Binding
@@ -1513,6 +1550,9 @@ func (r *Renderer) buildSignatureTerms() []signatureTerm {
 			}
 			if widget.MarkerBinding != nil {
 				terms = append(terms, signatureTerm{label: id + ":marker", binding: *widget.MarkerBinding})
+			}
+			for _, binding := range widget.SegmentBindings {
+				terms = append(terms, signatureTerm{label: id + ":segment", binding: binding})
 			}
 			names := make([]string, 0, len(widget.Bindings))
 			for name := range widget.Bindings {
