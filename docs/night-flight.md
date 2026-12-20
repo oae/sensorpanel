@@ -43,7 +43,7 @@ sensorpanel run --orientation 90 --renderer native
 | Character | a 24 fps loop with gestures (below) | `react`, `react_seq`, `talking` |
 | Homelab Bot banner | a status pill, the bot's latest line in two rows, four status chips | `banner_*`, `chip_*` |
 | AI USAGE | total tok/s, four usage rings, your top 5 models with a 60 s sparkline each | `tok_total`, `claude_*`, `codex_*`, `mN_*` |
-| AGENTS | up to four running agent threads, with their status and subagent count | `agentN_*`, `agents_*` |
+| AGENTS | up to four agent threads: the running ones first with their status and subagent count, then the latest finished ones, dimmed | `agentN_*`, `agents_*` |
 | CPU / GPU | load, temperature and a segment bar each | sensors |
 | NET / RAM / PC DRAW | network, memory, wall power | sensors, `pc_power_w` |
 | Next episode | the next show on your watch list | `next_episode_show`, `next_episode` |
@@ -150,9 +150,9 @@ sparkline shows the previous model's last minute until it scrolls out.
 |---|---|---|
 | `agentN_title` (N = 1-4) | string | the thread's title |
 | `agentN_where` | string | the line under it, e.g. `2 subagents · myapp · workstation` (cut at about 24 characters) |
-| `agentN_status` | string | e.g. `Working`, `Needs input`, `Waiting` |
-| `agentN_busy`, `agentN_input`, `agentN_wait` | bool | the status colour and ring: working, needs you, waiting |
-| `agents_active` | number | the count in the title (`2 active`) |
+| `agentN_status` | string | e.g. `Working`, `Needs input`, `Waiting`; for a finished row `Done 12m`, `Failed 3h` |
+| `agentN_busy`, `agentN_input`, `agentN_wait`, `agentN_done` | bool | the status colour and ring: working, needs you, waiting, finished (a dimmed row) |
+| `agents_active` | number | the count in the title (`2 active`); finished rows are not counted |
 | `agents_more` | string | a line under the rows, e.g. `+2 more` |
 | `agents_empty` | string | shown instead of the rows when nothing runs |
 
