@@ -10,11 +10,14 @@ A cross-platform CLI tool for driving USB LCD displays as real-time system monit
   <img src="docs/screenshots/caelestia.png" alt="Caelestia theme" height="640">
   &nbsp;&nbsp;
   <img src="docs/screenshots/trofeo.png" alt="Trofeo theme" height="640">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/night-flight.png" alt="Night Flight theme" height="640">
 </p>
 
-The bundled `caelestia` (left) and `trofeo` (right) themes, rendered by the
-native renderer in portrait orientation with sample data. See
-[Bundled themes](#bundled-themes).
+The bundled `caelestia` (left) and `trofeo` (middle) themes, and the animated
+`night-flight` theme (right), rendered by the native renderer in portrait
+orientation with sample data. See [Bundled themes](#bundled-themes) and
+[Night Flight](#night-flight).
 
 ## Features
 
@@ -26,6 +29,7 @@ native renderer in portrait orientation with sample data. See
 - **Regional USB updates** - Sends only changed rectangles when the panel protocol supports it
 - **Dynamic sensor config** - Enable/disable sensors and configure options at runtime
 - **Bundled themes** - `caelestia` and `trofeo` ship inside the binary and install themselves on first use
+- **Night Flight** - An animated 24 fps anime theme: two original characters with gestures and reactions, a homelab bot banner, AI usage rings with live tok/s per model, and running agents
 - **Theme renderer selection** - Use Chrome-rendered web themes or low-overhead native JSON themes
 - **Local Management Studio** - Visually arrange sensors, charts, images, fonts, and cropped video backgrounds
 - **Web-based themes** - Create custom themes using React + TypeScript
@@ -302,11 +306,28 @@ sensorpanel theme browser remove    # Remove cached browser
 sensorpanel ui                      # Open the running native Management Studio
 ```
 
-Night Flight (`themes/night-flight`) has two characters: **Aviator**, the
-default, and **Wanderer**. Switch with `sensorpanel theme variant night-flight wanderer`
-(`... aviator` to go back); a running dashboard changes at once, and the choice
-is remembered per theme. See [Variants](docs/creating-themes.md#variants) for
-how a theme declares them.
+#### Night Flight
+
+`themes/night-flight` is an animated 24 fps anime theme for the Trofeo panel in
+portrait orientation. It is not bundled (its art is about 110 MB): copy it into
+the themes directory and select it.
+
+- **Two original characters**, Aviator (default) and Wanderer. Switch with
+  `sensorpanel theme variant night-flight wanderer` (`... aviator` to go back); a
+  running dashboard changes at once, and the choice is remembered per theme.
+- **Gestures and reactions**: she blinks, glances and stretches on her own, plays
+  any of 13 clips when a pushed `react` value changes, talks while `talking` is
+  true, and waves when you come back.
+- **Homelab Bot banner**: a status pill (all OK, working, needs you, problems), the
+  bot's latest line and four status chips, all pushed by your own feeder.
+- **AI USAGE**: Claude and Codex usage rings with a pace tick and one arc per Codex
+  account, total tok/s, and your top 5 models with a live sparkline each.
+- **AGENTS**: running agent threads with their status and subagent count.
+- **Sleep screen**: the same boxes, showing what happened while you were away and
+  what resets next.
+
+[docs/night-flight.md](docs/night-flight.md) lists every value the theme reads,
+with a push example and how to render the art.
 
 #### Bundled themes
 
