@@ -104,6 +104,15 @@ them, edit the art sources and render again (see [Art](#art)).
 A good feeder fires a reaction when the state changes: `nod` for ok, `gear_touch`
 for working, `wave` for needs you, `startled` for a problem.
 
+<p align="center">
+  <img src="screenshots/night-flight-bot-aviator.webp" alt="Aviator reacting to the banner states" width="300">
+  &nbsp;
+  <img src="screenshots/night-flight-bot-wanderer.webp" alt="Wanderer reacting to the banner states" width="300">
+</p>
+
+All OK with a nod, working with `gear_touch`, needs you with a wave, a problem with
+`startled`, and a reaction line with the `talk` track.
+
 ## AI USAGE
 
 **Rings.** Two Claude rings (weekly limit and the Fable weekly limit) fill with the %

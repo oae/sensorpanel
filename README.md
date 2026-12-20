@@ -312,6 +312,17 @@ sensorpanel ui                      # Open the running native Management Studio
 portrait orientation. It is not bundled (its art is about 110 MB): copy it into
 the themes directory and select it.
 
+<p align="center">
+  <img src="docs/screenshots/night-flight-bot-aviator.webp" alt="Aviator reacting to the Homelab Bot banner" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/night-flight-bot-wanderer.webp" alt="Wanderer reacting to the Homelab Bot banner" width="300">
+</p>
+
+The character reacts to the bot's state: a nod for all OK, a touch of her headset
+or visor while it works, a wave when it needs you, a start at a problem, and she
+talks while a reaction line shows. Recorded with `theme snapshot-native` and
+made-up messages.
+
 - **Two original characters**, Aviator (default) and Wanderer. Switch with
   `sensorpanel theme variant night-flight wanderer` (`... aviator` to go back); a
   running dashboard changes at once, and the choice is remembered per theme.
