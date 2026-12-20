@@ -261,7 +261,19 @@ func (r *Renderer) v2PaintBounds(widget Widget) image.Rectangle {
 		return rect.Union(line)
 	}
 	// Lines are drawn with a thickness around points inside the rect.
-	return rect.Inset(-(widget.Style.BorderWidth + 1))
+	return rect.Inset(-(max(widget.Style.BorderWidth, widget.Style.LineWidth) + 1))
+}
+
+// maxChartLineWidth bounds style.line_width.
+const maxChartLineWidth = 16
+
+// chartLineWidth is the thickness of a chart's line: line_width, or the
+// border's width for themes written before line_width existed.
+func chartLineWidth(style WidgetStyle) int {
+	if style.LineWidth > 0 {
+		return style.LineWidth
+	}
+	return max(1, style.BorderWidth)
 }
 
 func (r *Renderer) drawV2(img *image.RGBA, data map[string]interface{}, now time.Time) {
@@ -644,7 +656,7 @@ func (r *Renderer) drawV2Chart(img *image.RGBA, rect image.Rectangle, widget Wid
 	}
 	bindings = append(bindings, widget.Series...)
 	palette := []color.RGBA{fg, r.v2Color(r.theme.Accent2, r.accent2, 1), r.v2Color(r.theme.Accent3, r.accent3, 1)}
-	thickness := max(1, widget.Style.BorderWidth)
+	thickness := chartLineWidth(widget.Style)
 	// An auto-scaled chart shares one top across its series (and group).
 	autoTop, autoScaled := 0.0, false
 	if widget.Style.AutoMax {

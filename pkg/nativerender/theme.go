@@ -141,6 +141,10 @@ type WidgetStyle struct {
 	// SegmentGap separates the arcs of a ring with segment_bindings, in pixels
 	// along the ring (default 6). The marker fields draw the tick.
 	RingWidth int `json:"ring_width,omitempty"`
+	// Charts: LineWidth is the thickness of the plotted line in pixels
+	// (default BorderWidth, at least 1). Unlike BorderWidth it draws no frame
+	// around the chart.
+	LineWidth int `json:"line_width,omitempty"`
 
 	// Text: a drop shadow offset by ShadowDX/ShadowDY and an outline of
 	// StrokeWidth pixels.
@@ -525,6 +529,9 @@ func validateStyle(widget Widget) error {
 	}
 	if style.MarkerOverhang < 0 || style.MarkerOverhang > 64 {
 		return fmt.Errorf("widget %q marker_overhang must be 0-64", widget.ID)
+	}
+	if style.LineWidth < 0 || style.LineWidth > maxChartLineWidth {
+		return fmt.Errorf("widget %q line_width must be 0-%d", widget.ID, maxChartLineWidth)
 	}
 	if style.RingWidth < 0 || style.RingWidth > maxRingWidth {
 		return fmt.Errorf("widget %q ring_width must be 0-%d", widget.ID, maxRingWidth)

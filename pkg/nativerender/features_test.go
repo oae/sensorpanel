@@ -687,6 +687,49 @@ func TestTimeAxisChartLeavesTheUnrecordedPastEmpty(t *testing.T) {
 	}
 }
 
+// line_width thickens the plotted line without the frame border_width draws.
+func TestChartLineWidthThickensTheLineWithoutAFrame(t *testing.T) {
+	now := time.Date(2026, 12, 15, 20, 0, 0, 0, time.Local)
+	inkRows := func(style WidgetStyle) (rows int, corner bool) {
+		theme := chartTheme(100, true)
+		theme.Widgets[0].Type = "line"
+		style.Color, style.TimeAxis = "#00ff00", true
+		theme.Widgets[0].Style = style
+		if err := theme.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		r := New(theme, 120, 100)
+		for i := 0; i <= 100; i++ {
+			r.RecordSnapshot(cpuLoad(50), now.Add(-time.Duration(100-i)*time.Second))
+		}
+		overlay := r.RenderOverlay(cpuLoad(50), now)
+		for y := 10; y < 60; y++ {
+			if overlay.RGBAAt(60, y).A != 0 {
+				rows++
+			}
+		}
+		return rows, overlay.RGBAAt(10, 10).A != 0
+	}
+	if rows, corner := inkRows(WidgetStyle{}); rows != 1 || corner {
+		t.Errorf("default line: %d rows, frame %v", rows, corner)
+	}
+	if rows, corner := inkRows(WidgetStyle{LineWidth: 4}); rows != 4 || corner {
+		t.Errorf("line_width 4: %d rows, frame %v, want 4 rows and no frame", rows, corner)
+	}
+	// A theme from before line_width: the border's width is the line's too.
+	if rows, corner := inkRows(WidgetStyle{BorderWidth: 2, BorderColor: "#ff0000"}); rows != 2+2+2 || !corner {
+		t.Errorf("border_width 2: %d rows, frame %v, want the line and both frame edges", rows, corner)
+	}
+	if rows, _ := inkRows(WidgetStyle{BorderWidth: 2, BorderColor: "#ff0000", LineWidth: 5}); rows != 5+2+2 {
+		t.Errorf("line_width over border_width: %d rows, want 9", rows)
+	}
+	bad := chartTheme(100, true)
+	bad.Widgets[0].Style.LineWidth = 17
+	if err := bad.Validate(); err == nil {
+		t.Error("line_width 17 passed validation")
+	}
+}
+
 func TestSeriesOnlyChartsDrawAndHistorySurvivesAMissingReading(t *testing.T) {
 	theme := chartTheme(100, true)
 	theme.Widgets = theme.Widgets[1:2] // the chart with only a series list

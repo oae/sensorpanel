@@ -382,6 +382,9 @@ sensorpanel theme snapshot-native night-flight --talking --clip-frame 30
   `font_size` and `track_color` (default: the text colour, faded); one widget
   of a group is enough. The window maximum is read from the end of the stored
   history, once per chart and frame.
+  `style.line_width` is the thickness of the plotted line in pixels (1-16).
+  Without it the line is as thick as `border_width` (at least 1), which also
+  draws a frame around the chart.
   `style.smooth_seconds` (time-axis charts) draws a centred rolling average
   over about that many seconds, so bursty load reads as a trend instead of a
   row of spikes; an auto-scaled chart then scales to the smoothed line.
