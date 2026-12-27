@@ -143,6 +143,30 @@ func TestFrameUpdaterFallsBackAfterRegionalFailure(t *testing.T) {
 	}
 }
 
+func TestQDtechPanelsGetOnlyFullFrames(t *testing.T) {
+	for manufacturer, wantFull := range map[string]bool{"QDtech": true, "QTKeJi.Ltd": false} {
+		t.Run(manufacturer, func(t *testing.T) {
+			dev := NewDeviceWithID(0x1908, 0x0102)
+			dev.Info.Manufacturer = manufacturer
+			updater := NewFrameUpdater(dev)
+			updater.display = &recordingDisplay{}
+
+			frame := make([]byte, dev.Profile.BufferSize())
+			if _, err := updater.Display(frame); err != nil {
+				t.Fatal(err)
+			}
+			frame[0] = 1
+			stats, err := updater.Display(frame)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stats.FullFrame != wantFull {
+				t.Errorf("one changed pixel: FullFrame = %v, want %v", stats.FullFrame, wantFull)
+			}
+		})
+	}
+}
+
 func TestDirtyRegionsMergeVerticalRuns(t *testing.T) {
 	previous := make([]byte, 32*32*2)
 	current := append([]byte(nil), previous...)

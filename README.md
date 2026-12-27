@@ -440,6 +440,8 @@ USB display supports rectangular writes. The first frame is sent as a full
 frame. Later frames are compared against the previous RGB565 buffer, unchanged
 frames are skipped, and changed pixels are grouped into cost-aware rectangular
 updates. If a regional write fails, SensorPanel falls back to full-frame writes.
+QDtech panels always get full frames, as they are reported to hang on regional
+writes.
 
 Regional updates help most when the layout is mostly static and only small
 areas change, such as numeric sensor values, playback progress, or a clock.

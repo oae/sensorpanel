@@ -72,7 +72,9 @@ func newDeviceFrameUpdater(dev *Device, maxRegions int) *FrameUpdater {
 	)
 	updater.adaptiveTiles = true
 	updater.maxRegions = maxRegions
-	if dev.Profile.ProtocolType() != device.ProtocolSCSI {
+	// QDtech's 1908:0102 panels are reported to hang on regional writes, so
+	// trying one first and falling back is not an option.
+	if dev.Profile.ProtocolType() != device.ProtocolSCSI || dev.Info.Manufacturer == "QDtech" {
 		updater.regionsDisabled = true
 	}
 	return updater
