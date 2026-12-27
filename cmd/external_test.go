@@ -16,6 +16,7 @@ func startManagement(t *testing.T) *external.Store {
 	store := external.New()
 	t.Setenv("XDG_DATA_HOME", t.TempDir()) // the server cleans up in both
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir()) // the cache is there on macOS
 	server, err := management.New(management.Options{Address: "127.0.0.1:0", External: store})
 	if err != nil {
 		t.Fatal(err)

@@ -30,6 +30,7 @@ func cleanupServer(t *testing.T) (*Server, http.Handler, string) {
 	t.Helper()
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir()) // the cache is there on macOS
 	root, err := paths.ThemeDir("studio")
 	if err != nil {
 		t.Fatal(err)

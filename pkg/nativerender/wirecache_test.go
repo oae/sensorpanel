@@ -5,12 +5,21 @@ import (
 	"image/jpeg"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
 func TestPruneBackgroundCacheKeepsWhatIsUsed(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	// The cache directory follows a different variable on each system. Never
+	// prune the one of whoever runs the test.
+	home := t.TempDir()
+	for _, name := range []string{"XDG_CACHE_HOME", "XDG_DATA_HOME", "HOME"} {
+		t.Setenv(name, home)
+	}
+	if root, err := wireCacheRoot(); err != nil || !strings.HasPrefix(root, home) {
+		t.Fatalf("cache %q is not in %q: %v", root, home, err)
+	}
 	if removed, err := PruneBackgroundCache(time.Now()); removed != 0 || err != nil {
 		t.Fatalf("without a cache: removed %d, %v", removed, err)
 	}
