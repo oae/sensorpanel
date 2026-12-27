@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.6.0](https://github.com/oae/sensorpanel/compare/v1.5.1...v1.6.0) (2026-12-27)
+
+
+### Features
+
+* **studio:** remove processed media and cached frames that are no longer used ([5388e5c](https://github.com/oae/sensorpanel/commit/5388e5cb8162e3eec7e08ce3ef9698f12c903ea7))
+
+
+### Performance Improvements
+
+* **run:** collect garbage earlier with a native theme ([157ad06](https://github.com/oae/sensorpanel/commit/157ad062431c73130a782ba1e23a677914642a0c))
+
 ## [1.5.1](https://github.com/oae/sensorpanel/compare/v1.5.0...v1.5.1) (2026-12-27)
 
 
