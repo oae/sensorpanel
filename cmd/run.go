@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -773,9 +774,23 @@ type nativeConfigRequest struct {
 	result chan error
 }
 
+// nativeGCPercent is how much the heap may grow over its live data before Go
+// collects it. An animated theme keeps some 150 MB of prepared frames for as
+// long as it runs and allocates little on top. Go's default of 100 lets as much
+// again pile up, to save collections that cost next to nothing here.
+const nativeGCPercent = 10
+
+// limitGarbage applies nativeGCPercent, unless GOGC is set.
+func limitGarbage() {
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(nativeGCPercent)
+	}
+}
+
 // runWithNativeTheme runs the dashboard using a native Go renderer and hosts
 // the optional management Studio beside the USB render loop.
 func runWithNativeTheme(dev *panel.Device, collector *sensors.Collector, cfg *config.Config, t *theme.Theme, sigChan chan os.Signal) error {
+	limitGarbage()
 	runtimeState, err := loadNativeRuntime(dev, t)
 	if err != nil {
 		return err

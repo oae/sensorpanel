@@ -59,6 +59,13 @@ first pass through a loop costs slightly more than the plain path, since every
 frame is produced whole and then indexed. The cache costs memory: the process
 with a 144-frame 1920x462 loop grew by about 55 MB.
 
+Prepared frames stay for as long as the theme runs, and little is allocated on
+top of them. Native themes therefore let the heap grow by 10% before Go
+collects it, instead of the default 100%, which let as much garbage pile up as
+there was live data. With Night Flight that took the process
+from 317 to 249 MB, six minutes after its start, for a collection of 2 to 7 ms
+of CPU time about every 30 seconds. Set `GOGC` to choose another value.
+
 ### Clips
 
 A [clip](creating-themes.md#clips) frame is a list of 16x16 px tiles laid over the
