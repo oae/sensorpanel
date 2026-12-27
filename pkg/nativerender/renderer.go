@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/oae/sensorpanel/pkg/jpegcodec"
-	apppaths "github.com/oae/sensorpanel/pkg/paths"
 	bitmap "github.com/oae/sensorpanel/pkg/renderer"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -62,6 +61,7 @@ type Renderer struct {
 	backgroundPrefetch int
 	backgroundMu       sync.RWMutex
 	prefetchRequests   chan int
+	wireCacheDir       string // where backgroundPaths are, when in the wire cache
 
 	assetImages map[string]*image.RGBA
 	assetFonts  map[string]*opentype.Font
@@ -277,7 +277,7 @@ func (r *Renderer) transformWireBackgroundsInMemory(source []string) ([][]byte, 
 }
 
 func (r *Renderer) prepareWireBackgrounds(source []string) ([]string, error) {
-	cacheRoot, err := apppaths.CacheDir()
+	cacheRoot, err := wireCacheRoot()
 	if err != nil {
 		return nil, err
 	}
@@ -291,8 +291,8 @@ func (r *Renderer) prepareWireBackgrounds(source []string) ([]string, error) {
 		_, _ = fmt.Fprintf(hash, "\x00%s:%d:%d", path, info.Size(), info.ModTime().UnixNano())
 	}
 	key := hex.EncodeToString(hash.Sum(nil))[:20]
-	dir := filepath.Join(cacheRoot, "native-background", key)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := filepath.Join(cacheRoot, key)
+	if err := r.holdWireCache(dir); err != nil {
 		return nil, err
 	}
 	result := make([]string, len(source))
@@ -354,6 +354,7 @@ func (r *Renderer) Close() error {
 		}
 	}
 	clear(r.fontFaces)
+	r.releaseWireCache()
 	return closeErr
 }
 

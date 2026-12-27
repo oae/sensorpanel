@@ -137,6 +137,7 @@ func TestThemeVariantTellsTheRunningDashboard(t *testing.T) {
 	installVariantTheme(t, "vt", variantCLITheme)
 
 	var applied *config.Config
+	t.Setenv("XDG_CACHE_HOME", t.TempDir()) // the server cleans up there
 	server, err := management.New(management.Options{
 		Address:     "127.0.0.1:0",
 		ApplyConfig: func(c *config.Config) error { applied = c; return nil },

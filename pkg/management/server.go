@@ -25,6 +25,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -70,6 +71,7 @@ type Server struct {
 	http     *http.Server
 	token    string
 	jobs     *jobManager
+	filesMu  sync.Mutex // theme files are written, or unused media removed
 }
 
 // New constructs a management server.
@@ -95,7 +97,8 @@ func New(options Options) (*Server, error) {
 	}, nil
 }
 
-// Start begins serving in the background.
+// Start begins serving in the background, and removing what Studio no longer
+// needs.
 func (s *Server) Start() error {
 	listener, err := net.Listen("tcp", s.options.Address)
 	if err != nil {
@@ -114,6 +117,7 @@ func (s *Server) Start() error {
 			log.Printf("management server: %v", err)
 		}
 	}()
+	go s.cleanLoop(s.jobs.ctx)
 	return nil
 }
 
@@ -458,7 +462,7 @@ func (s *Server) handleTheme(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		draft := filepath.Join(loaded.Path, "native.theme.draft.json")
-		if err := atomicWrite(draft, body, 0o644); err != nil {
+		if err := s.replaceThemeFile(draft, body); err != nil {
 			writeError(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -544,14 +548,14 @@ func (s *Server) handleApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	previous, previousErr := os.ReadFile(activePath)
-	if err := atomicWrite(activePath, body, 0o644); err != nil {
+	if err := s.replaceThemeFile(activePath, body); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	if s.options.ApplyTheme != nil {
 		if err := s.options.ApplyTheme(name); err != nil {
 			if previousErr == nil {
-				_ = atomicWrite(activePath, previous, 0o644)
+				_ = s.replaceThemeFile(activePath, previous)
 			}
 			writeError(w, http.StatusConflict, err)
 			return
@@ -604,6 +608,11 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if err := validateUploadedAsset(path, kind); err != nil {
 		_ = os.Remove(path)
 		writeError(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	path, err = s.reuseUpload(path)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 	relative, _ := filepath.Rel(loaded.Path, path)

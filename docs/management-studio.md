@@ -103,6 +103,23 @@ Video is pre-rendered rather than decoded by a browser on every dashboard
 frame. In ultra-low-power idle mode the video is omitted and the native theme
 is rendered monochrome.
 
+### Cleaning up
+
+Studio removes what it made and no longer needs, when the server starts and
+every six hours after that:
+
+- Processed media under `assets/generated` that no JSON file in the theme's
+  directory mentions, a day after they were made or replaced. Until then undo
+  can bring them back. Apply or save a layout you want to keep for longer.
+- The remains of interrupted uploads and processing jobs, after a day.
+- Copies of background frames in the panel's orientation, in the cache
+  directory, when no theme with them was loaded for a week. They are made
+  again when needed.
+
+Uploaded originals under `assets/source` are never removed, because they may be
+the only copy. Uploading the same file to a theme again reuses the one that is
+there.
+
 ## Theme packages
 
 **Export** downloads the selected theme as a ZIP including assets and generated
