@@ -1,6 +1,7 @@
 package panel
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"image"
@@ -304,6 +305,24 @@ func TestBuildBlitCmd(t *testing.T) {
 	}
 	if got := binary.LittleEndian.Uint16(cbw[28:30]); got != 111 {
 		t.Errorf("y1 = %d, want 111", got)
+	}
+}
+
+// See TestCommandsMatchWindowsCapture in pkg/device for why the tag matters.
+func TestCommandTagBytes(t *testing.T) {
+	image, err := BuildBlitCmd(0, 0, 479, 319)
+	if err != nil {
+		t.Fatalf("BuildBlitCmd() error = %v", err)
+	}
+	brightness, err := BuildSetBacklightCmd(7)
+	if err != nil {
+		t.Fatalf("BuildSetBacklightCmd() error = %v", err)
+	}
+	want := []byte{0xDE, 0xAD, 0xBE, 0xEF}
+	for name, cbw := range map[string][]byte{"image": image, "brightness": brightness} {
+		if !bytes.Equal(cbw[4:8], want) {
+			t.Errorf("%s command tag = % X, want % X", name, cbw[4:8], want)
+		}
 	}
 }
 

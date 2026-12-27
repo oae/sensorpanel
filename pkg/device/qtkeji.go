@@ -27,8 +27,10 @@ const (
 	blitCmdSetProp  = 0x01
 	blitCmdWrite    = 0x12
 
-	// Default tag for commands
-	defaultTag = 0xDEADBEEF
+	// Tag for every command. It goes out as the bytes DE AD BE EF, like
+	// AIDA64's. Some panels are reported to swallow the data and never answer
+	// when the tag is anything else.
+	defaultTag = 0xEFBEADDE
 )
 
 // QTKeJiProfile implements DeviceProfile for QTKeJi/AIDA64 USB displays.

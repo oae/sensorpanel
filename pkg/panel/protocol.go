@@ -111,6 +111,10 @@ const (
 	CSWSignature = "USBS"
 	CBWLength    = 31
 	CSWLength    = 13
+
+	// CBWTag goes out as the bytes DE AD BE EF, like AIDA64's. Some panels
+	// are reported to never answer when the tag is anything else.
+	CBWTag = 0xEFBEADDE
 )
 
 // Direction flags
@@ -237,7 +241,7 @@ func BuildBlitCmd(x0, y0, x1, y1 int) ([]byte, error) {
 	binary.LittleEndian.PutUint16(cmd[11:13], uint16(x1))
 	binary.LittleEndian.PutUint16(cmd[13:15], uint16(y1))
 
-	return BuildCBW(cmd, dataLength, DirOut, 0xDEADBEEF)
+	return BuildCBW(cmd, dataLength, DirOut, CBWTag)
 }
 
 // BuildFullScreenBlitCmd creates a CBW for full-screen blit (480x320).
@@ -275,7 +279,7 @@ func BuildSetBacklightCmd(level int) ([]byte, error) {
 	cmd[9] = byte(level)
 	cmd[10] = 0x00
 
-	return BuildCBW(cmd, 0, DirOut, 0xDEADBEEF)
+	return BuildCBW(cmd, 0, DirOut, CBWTag)
 }
 
 // RGBToRGB565 converts 24-bit RGB to 16-bit RGB565.

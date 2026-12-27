@@ -97,7 +97,7 @@ Many USB displays use SCSI mass storage protocol with vendor-specific commands:
 ```
 CBW (Command Block Wrapper):
 - Signature: 0x55534243 ("USBC")
-- Tag: Unique ID for matching response
+- Tag: Echoed in the response. Copy the exact bytes your capture shows, some panels are reported to accept no other tag
 - Data length: Size of image data
 - Flags: Direction (0x00 = out, 0x80 = in)
 - LUN: Usually 0

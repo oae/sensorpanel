@@ -2,8 +2,10 @@ package device
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"image"
 	"image/color"
+	"strings"
 	"testing"
 )
 
@@ -312,6 +314,27 @@ func TestRgbToRGB565(t *testing.T) {
 	}
 }
 
+// Some panels are reported to go silent when the tag differs (issue #5). Bytes
+// from a USB capture of a Windows host driving a 1908:0102:
+// https://github.com/tanakamasayuki/EspUsbHost/tree/main/examples/Vendor/EspUsbHostDisplayAx206
+func TestCommandsMatchWindowsCapture(t *testing.T) {
+	const (
+		image      = "55534243deadbeef00b00400000010" + "cd000000000612" + "00000000df013f0100"
+		brightness = "55534243deadbeef00000000000010" + "cd0000000006010100" + "0700"
+	)
+	for _, p := range []DeviceProfile{&QTKeJiProfile{}, NewGenericProfile(0x1908, 0x0102)} {
+		t.Run(p.ID(), func(t *testing.T) {
+			if got := hex.EncodeToString(p.BlitCommand(0, 0, 480, 320, 480*320*2)); got != image {
+				t.Errorf("image command\n got %s\nwant %s", got, image)
+			}
+			// The capture has the screen size in the unused bytes that follow.
+			if got := hex.EncodeToString(p.BacklightCommand(7)); !strings.HasPrefix(got, brightness) {
+				t.Errorf("brightness command\n got %s\nwant %s...", got, brightness)
+			}
+		})
+	}
+}
+
 func TestQTKeJiProfile_buildCBW(t *testing.T) {
 	p := &QTKeJiProfile{}
 
@@ -327,12 +350,6 @@ func TestQTKeJiProfile_buildCBW(t *testing.T) {
 	// Check signature
 	if string(cbw[0:4]) != "USBC" {
 		t.Errorf("buildCBW() signature = %q, want %q", string(cbw[0:4]), "USBC")
-	}
-
-	// Check tag (little-endian)
-	tag := binary.LittleEndian.Uint32(cbw[4:8])
-	if tag != 0xDEADBEEF {
-		t.Errorf("buildCBW() tag = %08X, want DEADBEEF", tag)
 	}
 
 	// Check data length (little-endian)
