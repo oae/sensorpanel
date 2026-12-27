@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.5.1](https://github.com/oae/sensorpanel/compare/v1.5.0...v1.5.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **panel:** send only full frames to QDtech panels ([b64e8eb](https://github.com/oae/sensorpanel/commit/b64e8eb4f71db0cadec87e1db6c45cdca98ed462)), closes [#5](https://github.com/oae/sensorpanel/issues/5)
+* **panel:** send the command tag in the byte order AX206 panels expect ([6ead361](https://github.com/oae/sensorpanel/commit/6ead361b7c6302b5b57373d4a94d9012644a2341)), closes [#5](https://github.com/oae/sensorpanel/issues/5)
+
 ## [1.5.0](https://github.com/oae/sensorpanel/compare/v1.4.0...v1.5.0) (2026-12-20)
 
 
