@@ -497,7 +497,9 @@ regardless of JPEG size, so higher targets only waste CPU.
 The bundled `caelestia` theme can follow Caelestia Shell's current Material
 palette and wallpaper. Its palette map assigns every theme colour to a
 Caelestia scheme role, including translucent surfaces. Run the sync directly,
-or use it as Caelestia CLI's wallpaper and theme post-hook. Out of the box the
+or use it as Caelestia's post-hook (`theme.postHook` in
+`~/.config/caelestia/config.json` since CLI 2.0, which runs it for scheme and
+wallpaper changes). Out of the box the
 theme uses a plain dark gradient as its wallpaper; the sync replaces it with
 yours in the installed copy only, never in the repository:
 

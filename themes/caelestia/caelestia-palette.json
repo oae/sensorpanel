@@ -14,7 +14,7 @@
   "#a2adac": "onSurfaceVariant",
   "#a9c5c2": "onSecondaryContainer",
   "#b0ccc9": "secondary",
-  "#b6e3fe": "tertiaryDim",
+  "#b6e3fe": "tertiaryFixedDim",
   "#b8ede9": "onPrimaryContainer",
   "#d5efff": "tertiary",
   "#dce8e6": "onSurface",

@@ -8,7 +8,9 @@ state_root="${XDG_STATE_HOME:-$HOME/.local/state}/caelestia"
 data_root="${XDG_DATA_HOME:-$HOME/.local/share}"
 target_theme="$data_root/sensorpanel/themes/caelestia"
 scheme_file="$state_root/scheme.json"
-wallpaper_file="$state_root/wallpaper/current"
+# Caelestia CLI 2.0 only writes path.txt; older versions keep a "current" link.
+wallpaper_file="$(cat -- "$state_root/wallpaper/path.txt" 2>/dev/null || true)"
+[[ -r "$wallpaper_file" ]] || wallpaper_file="$state_root/wallpaper/current"
 api_base="http://127.0.0.1:19848/api/v1"
 runtime_root="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 
