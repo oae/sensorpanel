@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1](https://github.com/oae/sensorpanel/compare/v1.6.0...v1.6.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **themes:** follow Caelestia CLI 2.0 ([3cf2e4d](https://github.com/oae/sensorpanel/commit/3cf2e4d8a1524619e52429a1b363d5e226dd7e88))
+
 ## [1.6.0](https://github.com/oae/sensorpanel/compare/v1.5.1...v1.6.0) (2026-12-27)
 
 
